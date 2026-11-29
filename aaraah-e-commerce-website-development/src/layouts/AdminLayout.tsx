@@ -1,8 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAdminPwa } from "@/lib/adminPwa";
-import { adminLinks } from "@/layouts/adminLinks";
+import { adminGroupLabels, adminLinks, type AdminGroup } from "@/layouts/adminLinks";
+import { AdminIcon } from "@/layouts/AdminIcon";
+import { useIsMobile } from "@/lib/useIsMobile";
+import { useOrdersToConfirm } from "@/lib/useOrdersToConfirm";
 
 function pageTitle(pathname: string): string {
   if (/^\/admin\/orders\/.+/.test(pathname)) return "Order";
@@ -43,10 +46,41 @@ const MoreIcon = () => (
   </Icon>
 );
 
+const SIDEBAR_KEY = "aaraah_admin_sidebar_collapsed";
+const GROUP_ORDER: AdminGroup[] = ["main", "store", "tools", "account"];
+
 export function AdminLayout() {
   const { profile, user, signOut } = useAuth();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [searchText, setSearchText] = useState("");
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toConfirm = useOrdersToConfirm(!isMobile, pathname);
+
+  function toggleSidebar() {
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem(SIDEBAR_KEY, c ? "0" : "1");
+      } catch {
+        /* storage blocked: the choice just is not remembered */
+      }
+      return !c;
+    });
+  }
+
+  function submitSearch(e: React.FormEvent) {
+    e.preventDefault();
+    const q = searchText.trim();
+    navigate(q ? `/admin/orders?q=${encodeURIComponent(q)}` : "/admin/orders");
+  }
   useAdminPwa();
 
   // Lets the toast messages sit above the phone's bottom tab bar (see index.css).
@@ -75,34 +109,109 @@ export function AdminLayout() {
 
   return (
     <div className="flex min-h-screen bg-stone-100">
-      {/* ---------- Desktop sidebar (unchanged) ---------- */}
-      <aside className="hidden w-60 flex-col border-r border-stone-200 bg-white p-4 md:flex">
-        <p className="mb-6 font-serif text-xl font-bold text-rose-900">AARAAH Admin</p>
-        <nav className="flex flex-1 flex-col gap-1">
-          {adminLinks.map((l) => (
-            <NavLink
-              key={l.to}
-              to={l.to}
-              end={l.end}
-              className={({ isActive }) =>
-                `rounded-lg px-3 py-2 text-sm font-medium transition ${
-                  isActive ? "bg-rose-900 text-white" : "text-stone-600 hover:bg-stone-100"
-                }`
-              }
-            >
-              {l.label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="border-t border-stone-200 pt-4 text-xs text-stone-500">
-          <p className="mb-2 truncate">{profile?.email}</p>
-          <button onClick={() => signOut()} className="font-medium text-rose-900">
-            Sign out
+      {/* ---------- Laptop sidebar ---------- */}
+      <aside
+        className={`sticky top-0 hidden h-screen shrink-0 flex-col border-r border-stone-200 bg-white py-4 transition-[width] md:flex ${
+          collapsed ? "w-[72px] px-2" : "w-60 px-3"
+        }`}
+      >
+        <div className={`mb-4 flex items-center ${collapsed ? "justify-center" : "justify-between px-2"}`}>
+          {!collapsed && <p className="font-serif text-xl font-bold text-rose-900">AARAAH</p>}
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label={collapsed ? "Sidebar kholo" : "Sidebar chhota karo"}
+            title={collapsed ? "Sidebar kholo" : "Sidebar chhota karo"}
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100"
+          >
+            <AdminIcon name="menu" />
           </button>
         </div>
+        <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto">
+          {GROUP_ORDER.map((g) => {
+            const items = adminLinks.filter((l) => l.group === g);
+            if (!items.length) return null;
+            return (
+              <div key={g} className="mb-2">
+                {adminGroupLabels[g] &&
+                  (collapsed ? <div className="mx-3 my-2 border-t border-stone-200" /> : <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-stone-400">{adminGroupLabels[g]}</p>)}
+                {items.map((l) => (
+                  <NavLink
+                    key={l.to}
+                    to={l.to}
+                    end={l.end}
+                    title={collapsed ? l.label : undefined}
+                    className={({ isActive }) =>
+                      `relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${collapsed ? "justify-center" : ""} ${
+                        isActive ? "bg-rose-900 text-white" : "text-stone-600 hover:bg-stone-100"
+                      }`
+                    }
+                  >
+                    <AdminIcon name={l.icon || "dashboard"} />
+                    {!collapsed && <span className="truncate">{l.label}</span>}
+                    {l.to === "/admin/orders" && toConfirm > 0 && (
+                      <span
+                        className={`rounded-full bg-amber-500 px-1.5 text-[11px] font-bold leading-5 text-white ${
+                          collapsed ? "absolute right-1 top-0.5" : "ml-auto"
+                        }`}
+                        title={`${toConfirm} order confirm karne baaki`}
+                      >
+                        {toConfirm}
+                      </span>
+                    )}
+                  </NavLink>
+                ))}
+              </div>
+            );
+          })}
+        </nav>
       </aside>
 
       <div className="min-w-0 flex-1 overflow-x-hidden">
+        {/* ---------- Laptop top bar: search, new listing, account ---------- */}
+        <div className="sticky top-0 z-30 hidden h-14 items-center gap-3 border-b border-stone-200 bg-white px-8 md:flex">
+          <form onSubmit={submitSearch} className="relative max-w-xl flex-1">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400">
+              <AdminIcon name="search" size={16} />
+            </span>
+            <input
+              type="search"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="Search orders (number, name, mobile)"
+              aria-label="Search orders"
+              className="w-full rounded-lg border border-stone-300 bg-stone-50 py-2 pl-9 pr-3 text-sm focus:border-rose-900 focus:bg-white focus:outline-none"
+            />
+          </form>
+          <Link to="/admin/products/new" className="ml-auto flex items-center gap-1.5 rounded-lg bg-rose-900 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800">
+            <AdminIcon name="plus" size={16} />
+            New listing
+          </Link>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-label="Account menu"
+              aria-expanded={menuOpen}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-rose-900 text-sm font-bold uppercase text-white"
+            >
+              {(email[0] || "A").toUpperCase()}
+            </button>
+            {menuOpen && (
+              <>
+                <button type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} className="fixed inset-0 z-40 cursor-default" />
+                <div className="absolute right-0 top-11 z-50 w-64 rounded-2xl bg-white p-3 text-stone-800 shadow-xl ring-1 ring-black/10">
+                  <p className="truncate px-1 text-xs text-stone-500">Signed in as</p>
+                  <p className="mb-3 truncate px-1 text-sm font-medium">{email}</p>
+                  <button type="button" onClick={handleSignOut} className="w-full rounded-full bg-rose-900 py-2.5 text-sm font-semibold text-white hover:bg-rose-800">
+                    Sign out
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
         {/* ---------- Phone top bar ---------- */}
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 bg-[#7a1730] px-4 text-white md:hidden">
           <img src="/pwa-admin-192.png" alt="" width={32} height={32} className="h-8 w-8 rounded-lg bg-white" />

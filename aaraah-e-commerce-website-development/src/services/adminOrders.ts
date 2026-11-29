@@ -128,3 +128,21 @@ export async function sendPaymentConfirmedEmail(orderId: string): Promise<boolea
     return false;
   }
 }
+
+/* ---------------------------------------------------------------------- */
+/* Laptop Orders board                                                    */
+/* ---------------------------------------------------------------------- */
+
+export type BoardOrder = OrderListRow & { courier_name: string | null; tracking_number: string | null };
+
+/** Every order that is still moving (pending -> shipped), newest first. Delivered / cancelled live in the List view. */
+export async function fetchBoardOrdersAdmin(): Promise<BoardOrder[]> {
+  const { data, error } = await supabase
+    .from("orders")
+    .select(`${LIST_COLUMNS}, courier_name, tracking_number`)
+    .in("status", ["pending", "confirmed", "processing", "shipped"])
+    .order("created_at", { ascending: false })
+    .limit(300);
+  if (error) throw error;
+  return (data || []) as unknown as BoardOrder[];
+}

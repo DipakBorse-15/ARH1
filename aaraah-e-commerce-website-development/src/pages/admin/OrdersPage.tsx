@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { OrdersViewSwitch } from "@/components/admin/OrdersViewSwitch";
 import { SEO } from "@/components/ui/SEO";
 import { LoadingState, EmptyState } from "@/components/ui/States";
 import { formatINR } from "@/components/product/PriceDisplay";
@@ -17,6 +18,8 @@ export default function AdminOrdersPage() {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const { user } = useAuth();
+  const [sp] = useSearchParams();
+  const q = (sp.get("q") || "").trim().toLowerCase();
 
   // Delete one order: needs the last 4 characters of its order number.
   const [deleting, setDeleting] = useState<Order | null>(null);
@@ -116,11 +119,18 @@ export default function AdminOrdersPage() {
         ? utrWaiting.slice().sort((a, b) => a.created_at.localeCompare(b.created_at)) // oldest first
         : orders.filter((o) => o.status === statusFilter);
 
+  const shown = q
+    ? filtered.filter((o) => o.order_number.toLowerCase().includes(q) || o.full_name.toLowerCase().includes(q) || (o.mobile || "").toLowerCase().includes(q))
+    : filtered;
+
   return (
     <div>
       <SEO title="Manage Orders" canonicalPath="/admin/orders" />
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-serif text-2xl font-semibold text-stone-900">Orders</h1>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="font-serif text-2xl font-semibold text-stone-900">Orders</h1>
+          <OrdersViewSwitch current="list" />
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-full border border-stone-300 px-3 py-2 text-sm">
             <option value="all">All statuses</option>
@@ -150,9 +160,9 @@ export default function AdminOrdersPage() {
       </div>
 
       {loading && <LoadingState />}
-      {!loading && filtered.length === 0 && <EmptyState title="No orders found" />}
+      {!loading && shown.length === 0 && <EmptyState title="No orders found" />}
 
-      {!loading && filtered.length > 0 && (
+      {!loading && shown.length > 0 && (
         <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
           <table className="w-full text-left text-sm">
             <thead className="bg-stone-50 text-xs uppercase text-stone-500">
@@ -167,7 +177,7 @@ export default function AdminOrdersPage() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((o) => (
+              {shown.map((o) => (
                 <tr key={o.id} className="border-t border-stone-100">
                   <td className="p-3 font-medium text-stone-800">{o.order_number}</td>
                   <td className="p-3 text-stone-500">{o.full_name}</td>

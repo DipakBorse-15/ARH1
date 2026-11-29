@@ -8,7 +8,6 @@ import { SiteSettingsProvider } from "@/contexts/SiteSettingsContext";
 import { MainLayout } from "@/layouts/MainLayout";
 import { ScrollToTop } from "@/components/layout/ScrollToTop";
 import { Analytics } from "@/components/layout/Analytics";
-import { AdminLayout } from "@/layouts/AdminLayout";
 import { ProtectedRoute, AdminRoute } from "@/routes/ProtectedRoute";
 import { AdminIndexRoute, AdminOrdersRoute, AdminOrderDetailRoute, AdminProductsRoute, LaptopOnly } from "@/routes/AdminResponsive";
 import { LoadingState } from "@/components/ui/States";
@@ -34,6 +33,8 @@ const OrdersPage = lazy(() => import("@/pages/account/OrdersPage"));
 const OrderDetailPage = lazy(() => import("@/pages/account/OrderDetailPage"));
 const AddressesPage = lazy(() => import("@/pages/account/AddressesPage"));
 
+// The admin shell is only for the admin: customers never download it.
+const AdminLayout = lazy(() => import("@/layouts/AdminLayout").then((m) => ({ default: m.AdminLayout })));
 const AdminLoginPage = lazy(() => import("@/pages/admin/AdminLoginPage"));
 const AdminDashboardPage = lazy(() => import("@/pages/admin/DashboardPage"));
 const AdminProductFormPage = lazy(() => import("@/pages/admin/ProductFormPage"));

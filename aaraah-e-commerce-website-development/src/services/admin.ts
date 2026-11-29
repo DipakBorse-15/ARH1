@@ -48,3 +48,94 @@ export async function fetchDashboardStats(): Promise<DashboardStats> {
     totalSales,
   };
 }
+
+/* ---------------------------------------------------------------------- */
+/* Dashboard overview: today, last 7 days, what needs doing               */
+/* ---------------------------------------------------------------------- */
+
+export interface DashboardDay {
+  key: string;
+  label: string;
+  sales: number;
+  orders: number;
+}
+
+export interface DashboardRecentOrder {
+  id: string;
+  order_number: string;
+  full_name: string;
+  total: number;
+  status: import("@/types").OrderStatus;
+  created_at: string;
+}
+
+export interface DashboardOverview {
+  days: DashboardDay[];
+  todayOrders: number;
+  todaySales: number;
+  yesterdayOrders: number;
+  yesterdaySales: number;
+  /** Orders waiting for the admin to confirm (online orders not yet paid are not counted). */
+  toConfirm: number;
+  /** Confirmed or processing: packed and sent next. */
+  toShip: number;
+  /** Confirmed / processing for more than LATE_DAYS days. */
+  lateToShip: number;
+  recent: DashboardRecentOrder[];
+}
+
+export const LATE_DAYS = 3;
+
+function dayKey(d: Date): string {
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+export async function fetchDashboardOverview(): Promise<DashboardOverview> {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6); // local midnight, 6 days ago
+
+  const [weekRes, openRes, recentRes] = await Promise.all([
+    supabase.from("orders").select("total, status, payment_status, created_at").gte("created_at", start.toISOString()).limit(2000),
+    supabase.from("orders").select("status, payment_status, payment_method, created_at").in("status", ["pending", "confirmed", "processing"]).limit(1000),
+    supabase.from("orders").select("id, order_number, full_name, total, status, created_at").order("created_at", { ascending: false }).limit(5),
+  ]);
+  if (weekRes.error) throw weekRes.error;
+  if (openRes.error) throw openRes.error;
+  if (recentRes.error) throw recentRes.error;
+
+  const days: DashboardDay[] = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+    days.push({ key: dayKey(d), label: i === 6 ? "Aaj" : d.toLocaleDateString("en-IN", { weekday: "short" }), sales: 0, orders: 0 });
+  }
+  const byKey = new Map(days.map((d) => [d.key, d]));
+  for (const o of (weekRes.data || []) as { total: number; status: string; payment_status: string; created_at: string }[]) {
+    if (o.status === "cancelled") continue;
+    const day = byKey.get(dayKey(new Date(o.created_at)));
+    if (!day) continue;
+    day.orders += 1;
+    if (o.payment_status === "paid") day.sales += Number(o.total);
+  }
+
+  const open = (openRes.data || []) as { status: string; payment_status: string; payment_method: string; created_at: string }[];
+  const toConfirm = open.filter((o) => o.status === "pending" && !(o.payment_method === "razorpay" && o.payment_status !== "paid")).length;
+  const shipping = open.filter((o) => o.status === "confirmed" || o.status === "processing");
+  const lateCutoff = Date.now() - LATE_DAYS * 24 * 60 * 60 * 1000;
+  const lateToShip = shipping.filter((o) => new Date(o.created_at).getTime() < lateCutoff).length;
+
+  const today = days[6];
+  const yesterday = days[5];
+  return {
+    days,
+    todayOrders: today.orders,
+    todaySales: today.sales,
+    yesterdayOrders: yesterday.orders,
+    yesterdaySales: yesterday.sales,
+    toConfirm,
+    toShip: shipping.length,
+    lateToShip,
+    recent: (recentRes.data || []) as DashboardRecentOrder[],
+  };
+}
