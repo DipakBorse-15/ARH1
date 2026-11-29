@@ -339,7 +339,7 @@ export default function ProductPage() {
             <a href="#reviews" className="mt-2 inline-flex items-center gap-2 text-sm text-stone-600 hover:text-rose-900">
               <Stars value={rv.average} />
               <span className="font-medium">{rv.average.toFixed(1)}</span>
-              <span className="text-stone-400">({rv.count})</span>
+              <span className="text-stone-500">({rv.count})</span>
             </a>
           )}
 
@@ -363,6 +363,17 @@ export default function ProductPage() {
                 </Link>
               </p>
             </div>
+          )}
+
+          {product.category?.slug && product.category.slug !== "sarees" && (
+            <a
+              href={`https://wa.me/${siteConfig.whatsappNumber}?text=${encodeURIComponent(`Namaste AARAAH! Mujhe is product ka size / measurements chahiye: ${product.name} ${siteConfig.url}/products/${product.slug}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-3 inline-flex min-h-[44px] items-center text-sm font-medium text-rose-900 underline"
+            >
+              Need size or measurements? Ask us on WhatsApp
+            </a>
           )}
 
           <div className="mt-6">

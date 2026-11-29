@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ProductGrid } from "@/components/product/ProductGrid";
-import { LoadingState, ErrorState } from "@/components/ui/States";
+import { ErrorState } from "@/components/ui/States";
 import { fetchCollections } from "@/services/collections";
 import { fetchCategoryCollections } from "@/services/categoryCollections";
 import { fetchHomeFeed, type HomeCollectionRow, type HomeFeed, type SimilarItem } from "@/services/products";
@@ -60,7 +60,26 @@ export function StorefrontSections({ category }: { category?: { id: string; slug
     }
   }
 
-  if (loading) return <LoadingState label="Loading collections…" />;
+  if (loading)
+    return (
+      <div role="status" aria-live="polite" aria-label="Loading collections">
+        <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className={`aspect-[5/7] animate-shimmer rounded-2xl bg-stone-100 ${i === 2 ? "hidden sm:block" : ""}`} />
+            ))}
+          </div>
+          <div className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
+            {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+              <div key={i} className="overflow-hidden rounded-2xl border border-stone-200 bg-white">
+                <div className="aspect-[3/4] animate-shimmer bg-stone-100" />
+                <div className="h-[68px]" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
   if (error) return <ErrorState message={error} onRetry={load} />;
 
   // On a category page only the collections that actually have products in
