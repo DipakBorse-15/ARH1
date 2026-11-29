@@ -66,6 +66,10 @@ const DOCS: Record<DocKey, Doc> = {
         body: [`Email ${EMAIL} or call ${PHONE} with your order number, the reason and photos. We will confirm the next steps within 2 business days.`],
       },
       {
+        heading: "Sending the item back",
+        body: ["Once we confirm your return, you send the item back to us by courier or post. The return shipping charges are paid by the customer."],
+      },
+      {
         heading: "Refunds",
         body: [
           "Once the returned item is received and checked, the refund is processed to the original payment method (UPI / bank account / card) within 5–7 business days. Your bank may take a few more days to show it.",

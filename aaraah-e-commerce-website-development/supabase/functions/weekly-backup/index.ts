@@ -23,6 +23,15 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 
+// Compares two secrets without stopping at the first different character.
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+
 // Tables that make up the shop. A missing/unreadable table is noted in the email, it never stops the backup.
 const TABLES = [
   "products",
@@ -51,7 +60,7 @@ type Row = Record<string, any>;
 Deno.serve(async (req) => {
   try {
     const expected = Deno.env.get("BACKUP_CRON_KEY");
-    if (!expected || req.headers.get("x-cron-key") !== expected) return json({ error: "Not allowed" }, 401);
+    if (!expected || !safeEqual(req.headers.get("x-cron-key") ?? "", expected)) return json({ error: "Not allowed" }, 401);
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;

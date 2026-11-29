@@ -13,13 +13,22 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 
+// Compares two secrets without stopping at the first different character.
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
 
 Deno.serve(async (req) => {
   try {
     const expected = Deno.env.get("PUSH_KEY");
-    if (!expected || req.headers.get("x-push-key") !== expected) return json({ error: "Not allowed" }, 401);
+    if (!expected || !safeEqual(req.headers.get("x-push-key") ?? "", expected)) return json({ error: "Not allowed" }, 401);
 
     const pub = Deno.env.get("VAPID_PUBLIC_KEY");
     const priv = Deno.env.get("VAPID_PRIVATE_KEY");

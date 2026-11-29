@@ -302,6 +302,8 @@ export default function ProductPage() {
                   applicableCountry: "IN",
                   returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow",
                   merchantReturnDays: 7,
+                  returnMethod: "https://schema.org/ReturnByMail",
+                  returnFees: "https://schema.org/ReturnShippingFees",
                 },
               },
             },
