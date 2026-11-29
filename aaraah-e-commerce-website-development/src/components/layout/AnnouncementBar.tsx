@@ -3,7 +3,8 @@ import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 
 export function AnnouncementBar() {
   const { settings } = useSiteSettings();
-  if (!settings) return null;
+  // Settings not loaded yet (first ever visit): hold the height of one bar so the header and banner do not jump down later.
+  if (!settings) return <div aria-hidden="true" className="h-8 bg-stone-900 sm:h-9" />;
 
   const bars = [
     {

@@ -144,7 +144,7 @@ export function ReviewsSection({
                 {r.title && <span className="text-sm font-semibold text-stone-900">{r.title}</span>}
               </div>
               <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-stone-700">{r.body}</p>
-              <p className="mt-1 text-xs text-stone-400">
+              <p className="mt-1 text-xs text-stone-500">
                 {r.reviewer_name} · Verified buyer
                 {r.variant_id && variants.find((v) => v.id === r.variant_id)?.color ? ` · Colour: ${variants.find((v) => v.id === r.variant_id)?.color}` : ""} · {new Date(r.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
               </p>

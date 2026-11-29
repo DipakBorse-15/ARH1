@@ -266,7 +266,10 @@ function CollectionTile({ collection: c, href, cell, delay, comingSoon, compact 
             <img
               src={imgSrc(c.image || c.mobile_image || "")}
               alt={c.name}
+              width={500}
+              height={700}
               loading="lazy"
+              decoding="async"
               className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-110"
             />
           </picture>

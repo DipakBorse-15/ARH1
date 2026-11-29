@@ -84,7 +84,7 @@ export function Footer() {
           {siteConfig.grievanceOfficer}: <Link to="/contact" className="underline hover:text-rose-900">complaints &amp; contact</Link>
         </p>
       </div>
-      <div className="border-t border-stone-200 py-4 text-center text-xs text-stone-400">
+      <div className="border-t border-stone-200 py-4 text-center text-xs text-stone-500">
         © {new Date().getFullYear()} {siteConfig.name}. All rights reserved. Made for Indian ethnic fashion lovers.
       </div>
     </footer>

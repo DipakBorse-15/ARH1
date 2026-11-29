@@ -10,6 +10,19 @@ interface SiteSettingsContextValue {
 }
 
 const FAVICON_KEY = "aaraah_favicon";
+const SETTINGS_KEY = "aaraah_settings_v1";
+
+/** Last settings this browser saw (public data only). Lets the logo and top bars show at once on a repeat visit. */
+function readCachedSettings(): SiteSettings | null {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as SiteSettings) : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Browser-tab icon: use the uploaded site logo instead of the default lotus emoji. */
 function applyFavicon(url: string) {
@@ -26,7 +39,7 @@ function applyFavicon(url: string) {
 const SiteSettingsContext = createContext<SiteSettingsContextValue | undefined>(undefined);
 
 export function SiteSettingsProvider({ children }: { children: ReactNode }) {
-  const [settings, setSettings] = useState<SiteSettings | null>(null);
+  const [settings, setSettings] = useState<SiteSettings | null>(() => readCachedSettings());
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(() => {
@@ -34,6 +47,11 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     fetchSiteSettings()
       .then((s) => {
         setSettings(s);
+        try {
+          if (s) localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+        } catch {
+          /* private mode etc. — only the instant first paint is lost */
+        }
         if (s?.font_family) applySiteFont(s.font_family);
         if (s?.logo_url) {
           applyFavicon(s.logo_url);

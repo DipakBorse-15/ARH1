@@ -754,6 +754,12 @@ function serveStatic(req, res, pathname) {
     res.end("Not found");
     return;
   }
+  // Machine-readable files (/.well-known/..., and the like) that do not exist: a real 404, not the home page's HTML.
+  if (rel.startsWith("/.well-known/")) {
+    res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=300" });
+    res.end("Not found");
+    return;
+  }
   // Every other address is a page of the single-page app.
   if (sendIndexWithCanonical(req, res, pathname)) return;
   const indexFile = path.join(DIST, "index.html");

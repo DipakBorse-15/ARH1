@@ -57,6 +57,8 @@ export function ProductCard({ product, variant, eager = false }: { product: Prod
               loading={eager ? "eager" : "lazy"}
               fetchPriority={eager ? "high" : undefined}
               decoding="async"
+              width={480}
+              height={640}
               onLoad={() => setLoaded(true)}
               className={`h-full w-full object-cover object-top transition-opacity duration-500 ${
                 loaded ? "opacity-100" : "opacity-0"
@@ -99,7 +101,7 @@ export function ProductCard({ product, variant, eager = false }: { product: Prod
             <span className="min-w-0 truncate">
               {mainLabel}
               {otherColourCount > 0 && (
-                <span className="text-stone-400">
+                <span className="text-stone-500">
                   {mainLabel ? " " : ""}(+{otherColourCount} Color{otherColourCount > 1 ? "s" : ""})
                 </span>
               )}

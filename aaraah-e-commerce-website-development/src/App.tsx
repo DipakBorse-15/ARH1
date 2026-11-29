@@ -16,9 +16,9 @@ import { ProductListingPage } from "@/pages/ProductListingPage";
 import CategoryPage from "@/pages/CategoryPage";
 
 import Home from "@/pages/Home";
-import LoginPage from "@/pages/LoginPage";
-import RegisterPage from "@/pages/RegisterPage";
-import CartPage from "@/pages/CartPage";
+const LoginPage = lazy(() => import("@/pages/LoginPage"));
+const RegisterPage = lazy(() => import("@/pages/RegisterPage"));
+const CartPage = lazy(() => import("@/pages/CartPage"));
 import NotFoundPage from "@/pages/NotFoundPage";
 
 const LegalPage = lazy(() => import("@/pages/LegalPage"));

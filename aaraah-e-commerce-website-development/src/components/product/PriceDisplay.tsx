@@ -31,7 +31,7 @@ export function PriceDisplay({ variant, size = "md" }: { variant: ProductVariant
         <span className={`font-semibold text-stone-900 ${priceClass}`}>{formatINR(sellingPrice)}</span>
         {hasSale && (
           <>
-            <span className={`text-stone-400 line-through ${mrpClass}`}>{formatINR(variant.price)}</span>
+            <span className={`text-stone-500 line-through ${mrpClass}`}>{formatINR(variant.price)}</span>
             <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
               {discountPercent}% off
             </span>
