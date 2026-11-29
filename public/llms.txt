@@ -1,0 +1,24 @@
+# AARAAH
+
+> AARAAH is an online store for Indian ethnic wear based in Surat, Gujarat: sarees, kurties and kurta sets, lehengas, dupattas and stoles, bottomwear and blouses. Prices are in INR, shipping is free across India, and payment is online through Razorpay.
+
+## Shop
+
+- [Home](https://aaraah.in/): featured collections and the latest launches
+- [Sarees](https://aaraah.in/category/sarees): all sarees
+- [Kurties & Kurta Sets](https://aaraah.in/category/kurties-kurta-sets): kurties and kurta sets
+- [New Arrival](https://aaraah.in/collection/new-arrival): the newest designs
+
+## Policies and help
+
+- [Shipping Policy](https://aaraah.in/shipping-policy)
+- [Returns and Refunds](https://aaraah.in/returns-and-refunds)
+- [FAQ](https://aaraah.in/faq)
+- [Contact](https://aaraah.in/contact)
+- [Privacy Policy](https://aaraah.in/privacy-policy)
+- [Terms and Conditions](https://aaraah.in/terms-and-conditions)
+
+## For crawlers
+
+- [Sitemap](https://aaraah.in/sitemap.xml)
+- [Product feed](https://aaraah.in/feed.xml)
