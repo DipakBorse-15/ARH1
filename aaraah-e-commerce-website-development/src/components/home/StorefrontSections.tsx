@@ -28,6 +28,8 @@ export function StorefrontSections({ category }: { category?: { id: string; slug
   const [collections, setCollections] = useState<Collection[]>([]);
   const [feed, setFeed] = useState<HomeFeed>({ latest: [], collectionRows: [] });
   const [loading, setLoading] = useState(true);
+  // Home page only: the collection tiles appear as soon as the collections arrive, without waiting for all the products.
+  const [feedReady, setFeedReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [configured, setConfigured] = useState<CategoryCollection[]>([]);
 
@@ -40,6 +42,7 @@ export function StorefrontSections({ category }: { category?: { id: string; slug
 
   async function load() {
     setLoading(true);
+    setFeedReady(false);
     setError(null);
     try {
       const [cols, cfg] = await Promise.all([
@@ -47,12 +50,17 @@ export function StorefrontSections({ category }: { category?: { id: string; slug
         categoryId ? fetchCategoryCollections(categoryId) : Promise.resolve([] as CategoryCollection[]),
       ]);
       // Collections the admin set up for this category come first, in their position order.
+      if (!categoryId) {
+        setCollections(cols);
+        setLoading(false);
+      }
       const cfgCols = cfg.map((r) => r.collection as Collection);
       const ordered = cfg.length ? [...cfgCols, ...cols.filter((c) => !cfgCols.some((x) => x.id === c.id))] : cols;
       const f = await fetchHomeFeed(ordered, { latestCount: LATEST_COUNT, perCollection: PER_COLLECTION, categoryId });
       setCollections(cols);
       setConfigured(cfg);
       setFeed(f);
+      setFeedReady(true);
     } catch (err) {
       setError(friendlyError(err, "Could not load products right now."));
     } finally {
@@ -105,6 +113,25 @@ export function StorefrontSections({ category }: { category?: { id: string; slug
 
   if (category && feed.latest.length === 0) {
     return <ComingSoon name={category.name} />;
+  }
+
+  if (!category && !feedReady) {
+    // Tiles are already here; hold the space of the product rows until they arrive so nothing jumps.
+    return (
+      <>
+        <CollectionTiles collections={shownCollections} comingSoonIds={comingSoonIds} />
+        <div role="status" aria-live="polite" aria-label="Loading products" className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
+            {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+              <div key={i} className="overflow-hidden rounded-2xl border border-stone-200 bg-white">
+                <div className="aspect-[3/4] animate-shimmer bg-stone-100" />
+                <div className="h-[68px]" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </>
+    );
   }
 
   return (
@@ -198,6 +225,7 @@ function CollectionTiles({ collections, categorySlug, comingSoonIds }: { collect
                 href={collectionHref(c.slug, categorySlug)}
                 cell={layout.cells[i]}
                 compact={group.length === 3}
+                eager={gi === 0 && i < 2}
                 comingSoon={comingSoonIds?.has(c.id)}
                 delay={Math.min(gi * 4 + i, 9) * 90}
               />
@@ -272,7 +300,7 @@ const BENTO: Record<number, { grid: string; cells: string[]; wrap?: string }> = 
   },
 };
 
-function CollectionTile({ collection: c, href, cell, delay, comingSoon, compact }: { collection: Collection; href: string; cell: string; delay: number; comingSoon?: boolean; compact?: boolean }) {
+function CollectionTile({ collection: c, href, cell, delay, comingSoon, compact, eager }: { collection: Collection; href: string; cell: string; delay: number; comingSoon?: boolean; compact?: boolean; eager?: boolean }) {
   return (
     <div className={`${cell} animate-fade-rise-in min-h-0`} style={{ animationDelay: `${delay}ms` }}>
       <Link
@@ -287,7 +315,8 @@ function CollectionTile({ collection: c, href, cell, delay, comingSoon, compact 
               alt={c.name}
               width={500}
               height={700}
-              loading="lazy"
+              loading={eager ? "eager" : "lazy"}
+              fetchPriority={eager ? "high" : undefined}
               decoding="async"
               className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-110"
             />
