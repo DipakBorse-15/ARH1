@@ -69,6 +69,17 @@ export default defineConfig(({ mode }) => {
       outDir: "dist",
       sourcemap: false,
       chunkSizeWarningLimit: 900,
+      rollupOptions: {
+        output: {
+          // Libraries that rarely change get their own files, so a repeat visitor keeps them cached after each site update.
+          manualChunks(id: string) {
+            if (!id.includes("node_modules")) return undefined;
+            if (/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(id)) return "react-vendor";
+            if (id.includes("node_modules/@supabase/")) return "supabase";
+            return undefined;
+          },
+        },
+      },
     },
   };
 });

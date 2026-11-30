@@ -21,6 +21,7 @@ export default function Home() {
     <div>
       <SEO
         title={`${siteConfig.name} — Premium Indian Ethnic Wear`}
+        image={settings?.og_image_url || undefined}
         description="Shop premium sarees, kurtis, kurta sets, lehengas, dupattas and more at AARAAH. Elegant, modern Indian ethnic wear with free shipping across India."
         jsonLd={{
           "@context": "https://schema.org",

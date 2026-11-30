@@ -108,6 +108,8 @@ function useSettingsForm() {
         announcement2_active: settings.announcement2_active,
         instagram_url: insta || null,
         facebook_url: fb || null,
+        // Sent only when the column exists (SQL 0050 run), so saving never breaks before that.
+        ...(settings.og_image_url !== undefined ? { og_image_url: settings.og_image_url || null } : {}),
       });
       setDirty(false);
       show("Saved", "success");
@@ -241,8 +243,27 @@ function BrandingTab() {
 /* ---------------------------------------------------------------------- */
 
 function SocialLinksTab() {
+  const { show } = useToast();
   const { settings, patch, loading, saving, dirty, save } = useSettingsForm();
+  const [uploadingShare, setUploadingShare] = useState(false);
   if (loading || !settings) return <LoadingState label="Loading…" />;
+
+  async function handleShareUpload(file: File) {
+    setUploadingShare(true);
+    try {
+      const small = await resizeImage(file, 1200);
+      const path = `share-${Date.now()}-${safeFileName(small.name)}`;
+      const { error } = await supabase.storage.from("site-images").upload(path, small, { upsert: true });
+      if (error) throw error;
+      const { data } = supabase.storage.from("site-images").getPublicUrl(path);
+      patch({ og_image_url: data.publicUrl });
+    } catch (err) {
+      show(friendlyError(err, "Image upload failed."), "error");
+    } finally {
+      setUploadingShare(false);
+    }
+  }
+
   return (
     <div className="max-w-2xl space-y-6">
       <section className="rounded-2xl border border-stone-200 bg-white p-5">
@@ -270,6 +291,33 @@ function SocialLinksTab() {
             />
           </div>
         </div>
+      </section>
+      <section className="rounded-2xl border border-stone-200 bg-white p-5">
+        <h2 className="mb-1 text-sm font-semibold text-stone-900">Share Image</h2>
+        <p className="mb-4 text-xs text-stone-500">
+          Jab koi aaraah.in ka link WhatsApp / Facebook par bhejta hai to ye photo dikhti hai. Khali chhodoge to logo dikhega. Landscape photo (lagbhag 1200×630) sabse achhi dikhti hai. Naya link share hone par kuch minute baad badlav dikhta hai.
+        </p>
+        {settings.og_image_url === undefined ? (
+          <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">Ye option chalu karne ke liye pehle SQL 0050 chalani hai (Dipak se puchho).</p>
+        ) : (
+          <div className="space-y-3">
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => e.target.files?.[0] && handleShareUpload(e.target.files[0])}
+              className="text-sm"
+            />
+            {uploadingShare && <p className="text-xs text-stone-500">Uploading…</p>}
+            {settings.og_image_url && (
+              <div className="flex items-center gap-3">
+                <img src={settings.og_image_url} alt="Share image" className="h-20 w-auto rounded-lg border border-stone-200 object-contain" />
+                <button type="button" onClick={() => patch({ og_image_url: null })} className="text-xs text-red-600 underline">
+                  Remove
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </section>
       <SaveBar dirty={dirty} saving={saving} onSave={save} />
     </div>

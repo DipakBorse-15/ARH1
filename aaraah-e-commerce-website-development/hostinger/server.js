@@ -93,7 +93,7 @@ const CSP = [
 const CSP_HEADER = CSP_MODE === "off" ? null : CSP_MODE === "report-only" ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy";
 
 function applySecurityHeaders(res) {
-  res.setHeader("Strict-Transport-Security", "max-age=31536000");
+  res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -568,6 +568,39 @@ function readIndexHtml() {
   return indexCache.raw;
 }
 
+/* Home page share image (Admin -> Home Editor -> Social Links). Link-preview bots do not run JavaScript, so the picture
+   is written into the home page's HTML. Read from Supabase at most once in 5 minutes, in the background: a visitor's
+   request never waits for it, and any failure simply keeps the logo. */
+let homeShare = { url: "", at: 0, busy: false };
+function refreshHomeShare() {
+  const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
+  if (homeShare.busy || !SUPABASE_URL || !key) return;
+  homeShare.busy = true;
+  fetch(`${SUPABASE_URL}/rest/v1/site_settings?select=og_image_url&id=eq.true`, {
+    headers: { apikey: key, Authorization: `Bearer ${key}` },
+    signal: AbortSignal.timeout(4000),
+  })
+    .then((r) => (r.ok ? r.json() : []))
+    .then((rows) => {
+      const u = rows && rows[0] && typeof rows[0].og_image_url === "string" ? rows[0].og_image_url.trim() : "";
+      homeShare.url = /^https:\/\//i.test(u) && u.length < 600 ? u : "";
+    })
+    .catch(() => {})
+    .finally(() => {
+      homeShare.at = Date.now();
+      homeShare.busy = false;
+    });
+}
+function withHomeShareImage(html, clean) {
+  if (clean !== "/") return html;
+  if (Date.now() - homeShare.at > 5 * 60_000) refreshHomeShare();
+  if (!homeShare.url) return html;
+  const u = escAttr(homeShare.url);
+  return html
+    .replace(/(<meta property="og:image" content=")[^"]*(")/, (_m, a, b) => `${a}${u}${b}`)
+    .replace(/(<meta name="twitter:image" content=")[^"]*(")/, (_m, a, b) => `${a}${u}${b}`);
+}
+
 /** Sends index.html with the canonical link added. Returns false when this address should get the plain file. */
 function sendIndexWithCanonical(req, res, pathname) {
   if (!CANONICAL_PATH.test(pathname)) return false;
@@ -579,7 +612,7 @@ function sendIndexWithCanonical(req, res, pathname) {
   }
   if (/rel=["']canonical["']/i.test(html) || !html.includes("</head>")) return false;
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, "") : "/";
-  const withLink = html.replace("</head>", () => `  <link rel="canonical" href="${escAttr(SITE_URL + clean)}" />\n</head>`);
+  const withLink = withHomeShareImage(html, clean).replace("</head>", () => `  <link rel="canonical" href="${escAttr(SITE_URL + clean)}" />\n</head>`);
   const headers = {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-cache",

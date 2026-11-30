@@ -33,6 +33,18 @@ export function isTrackablePath(path: string): boolean {
   return !/^\/(admin|account|login|register|forgot-password|reset-password)(\/|$)/.test(path);
 }
 
+/** Runs `fn` once the page has finished loading and the browser is idle, so the two tracking scripts never compete with the first screen.
+ *  Events fired before then wait in dataLayer / fbq.queue and are sent when the scripts arrive, so no page view is lost. */
+function later(fn: () => void) {
+  const run = () => {
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number };
+    if (w.requestIdleCallback) w.requestIdleCallback(() => safe(fn), { timeout: 3000 });
+    else window.setTimeout(() => safe(fn), 1500);
+  };
+  if (document.readyState === "complete") run();
+  else window.addEventListener("load", run, { once: true });
+}
+
 function safe(fn: () => void) {
   try {
     fn();
@@ -57,7 +69,7 @@ export function initAnalytics() {
       const s = document.createElement("script");
       s.async = true;
       s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(GA_ID)}`;
-      document.head.appendChild(s);
+      later(() => document.head.appendChild(s));
     }
     if (PIXEL_ID) {
       if (!window.fbq) {
@@ -74,7 +86,7 @@ export function initAnalytics() {
         const s = document.createElement("script");
         s.async = true;
         s.src = "https://connect.facebook.net/en_US/fbevents.js";
-        document.head.appendChild(s);
+        later(() => document.head.appendChild(s));
       }
       window.fbq("init", PIXEL_ID);
     }

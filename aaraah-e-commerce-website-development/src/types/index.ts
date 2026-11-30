@@ -272,6 +272,8 @@ export interface SiteSettings {
   /** Public social profile links (footer icons). Empty/null = icon hidden. */
   instagram_url?: string | null;
   facebook_url?: string | null;
+  /** Photo shown when the home page link is shared (WhatsApp, Facebook, ...). Empty = logo. */
+  og_image_url?: string | null;
   /** Seconds each uploaded hero banner stays before the next one (default banner is fixed 5 s). */
   hero_slide_seconds?: number;
   /** Set when the admin resets orders; "Total Customers" only counts sign-ups after this time. */
