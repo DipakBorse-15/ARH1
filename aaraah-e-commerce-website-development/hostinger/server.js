@@ -571,19 +571,39 @@ function readIndexHtml() {
 /* Home page share image (Admin -> Home Editor -> Social Links). Link-preview bots do not run JavaScript, so the picture
    is written into the home page's HTML. Read from Supabase at most once in 5 minutes, in the background: a visitor's
    request never waits for it, and any failure simply keeps the logo. */
-let homeShare = { url: "", at: 0, busy: false };
+let homeShare = { url: "", preload: [], at: 0, busy: false };
 function refreshHomeShare() {
   const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
   if (homeShare.busy || !SUPABASE_URL || !key) return;
   homeShare.busy = true;
-  fetch(`${SUPABASE_URL}/rest/v1/site_settings?select=og_image_url&id=eq.true`, {
-    headers: { apikey: key, Authorization: `Bearer ${key}` },
-    signal: AbortSignal.timeout(4000),
-  })
-    .then((r) => (r.ok ? r.json() : []))
-    .then((rows) => {
+  const get = (path) =>
+    fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(4000),
+    }).then((r) => (r.ok ? r.json() : []));
+  const publicPrefix = `${SUPABASE_URL.replace(/\/+$/, "")}/storage/v1/object/public/`;
+  // Same address the page itself uses for a photo (see src/lib/imgProxy.ts), so the browser reuses the early download.
+  const toImg = (u) => (typeof u === "string" && u.startsWith(publicPrefix) && u.length < 600 ? `/img/${u.slice(publicPrefix.length)}` : "");
+  Promise.all([
+    get("site_settings?select=og_image_url&id=eq.true").catch(() => []),
+    get("collections?select=image,mobile_image&active=eq.true&order=sort_order.asc,name.asc&limit=2").catch(() => []),
+  ])
+    .then(([rows, cols]) => {
       const u = rows && rows[0] && typeof rows[0].og_image_url === "string" ? rows[0].og_image_url.trim() : "";
       homeShare.url = /^https:\/\//i.test(u) && u.length < 600 ? u : "";
+      const links = [];
+      if (process.env.VITE_IMG_PROXY === "1" && Array.isArray(cols)) {
+        for (const c of cols) {
+          const mobile = toImg(c.mobile_image || c.image);
+          const desktop = toImg(c.image || c.mobile_image);
+          if (mobile && desktop && mobile === desktop) links.push({ href: mobile, media: "" });
+          else {
+            if (mobile) links.push({ href: mobile, media: "(max-width: 639px)" });
+            if (desktop) links.push({ href: desktop, media: "(min-width: 640px)" });
+          }
+        }
+      }
+      homeShare.preload = links;
     })
     .catch(() => {})
     .finally(() => {
@@ -594,11 +614,21 @@ function refreshHomeShare() {
 function withHomeShareImage(html, clean) {
   if (clean !== "/") return html;
   if (Date.now() - homeShare.at > 5 * 60_000) refreshHomeShare();
-  if (!homeShare.url) return html;
-  const u = escAttr(homeShare.url);
-  return html
-    .replace(/(<meta property="og:image" content=")[^"]*(")/, (_m, a, b) => `${a}${u}${b}`)
-    .replace(/(<meta name="twitter:image" content=")[^"]*(")/, (_m, a, b) => `${a}${u}${b}`);
+  let out = html;
+  if (homeShare.url) {
+    const u = escAttr(homeShare.url);
+    out = out
+      .replace(/(<meta property="og:image" content=")[^"]*(")/, (_m, a, b) => `${a}${u}${b}`)
+      .replace(/(<meta name="twitter:image" content=")[^"]*(")/, (_m, a, b) => `${a}${u}${b}`);
+  }
+  if (homeShare.preload.length) {
+    // The first two collection photos decide how fast the home page looks ready: start them while the HTML is still being read.
+    const tags = homeShare.preload
+      .map((l) => `  <link rel="preload" as="image" href="${escAttr(l.href)}"${l.media ? ` media="${l.media}"` : ""} fetchpriority="high" />`)
+      .join("\n");
+    out = out.replace("</head>", () => `${tags}\n</head>`);
+  }
+  return out;
 }
 
 /** Sends index.html with the canonical link added. Returns false when this address should get the plain file. */
@@ -931,6 +961,8 @@ server.keepAliveTimeout = 65_000;
 server.listen(PORT, () => {
   log(`AARAAH server on port ${PORT} | dist: ${DIST} | img cache: ${cacheReady ? IMG_CACHE_DIR : "off"} | supabase: ${SUPABASE_URL ? "set" : "NOT SET"}`);
   if (SUPABASE_URL && cacheReady) setTimeout(() => void warmUp(), 3000).unref();
+  // Read the home page share image / first collection photos once at start, so even the first visitor gets them.
+  if (SUPABASE_URL) setTimeout(() => refreshHomeShare(), 1000).unref();
 });
 
 process.on("unhandledRejection", (err) => log("unhandledRejection", err && err.message));
