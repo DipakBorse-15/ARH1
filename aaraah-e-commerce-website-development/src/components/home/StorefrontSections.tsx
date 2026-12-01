@@ -71,12 +71,8 @@ export function StorefrontSections({ category }: { category?: { id: string; slug
   if (loading)
     return (
       <div role="status" aria-live="polite" aria-label="Loading collections">
+        <CollectionTiles collections={PLACEHOLDER_COLLECTIONS} placeholder />
         <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className={`aspect-[5/7] animate-shimmer rounded-2xl bg-stone-100 ${i === 2 ? "hidden sm:block" : ""}`} />
-            ))}
-          </div>
           <div className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
             {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
               <div key={i} className="overflow-hidden rounded-2xl border border-stone-200 bg-white">
@@ -185,7 +181,7 @@ function ComingSoon({ name }: { name: string }) {
  */
 const MOBILE_BLOCK_HEIGHT = "h-[5.5in]"; // change this one value to resize the phone layout
 
-function CollectionTiles({ collections, categorySlug, comingSoonIds }: { collections: Collection[]; categorySlug?: string; comingSoonIds?: Set<string> }) {
+function CollectionTiles({ collections, categorySlug, comingSoonIds, placeholder }: { collections: Collection[]; categorySlug?: string; comingSoonIds?: Set<string>; placeholder?: boolean }) {
   if (!collections.length) return null;
 
   const groups: Collection[][] = [];
@@ -227,6 +223,7 @@ function CollectionTiles({ collections, categorySlug, comingSoonIds }: { collect
                 compact={group.length === 3}
                 eager={gi === 0 && i < 2}
                 comingSoon={comingSoonIds?.has(c.id)}
+                placeholder={placeholder}
                 delay={Math.min(gi * 4 + i, 9) * 90}
               />
             ))}
@@ -270,6 +267,9 @@ function CornerLeaf({ className = "" }: { className?: string }) {
 // Width : height of a tile in the 3- and 2-collection layouts (5 : 7). Close to a normal portrait photo.
 const TILE_ASPECT = "aspect-[5/7]";
 
+// Four empty shapes shown while the real collections are still on their way (the store has four collections).
+const PLACEHOLDER_COLLECTIONS = [0, 1, 2, 3].map((i) => ({ id: `ph-${i}`, name: "", slug: "", image: null, mobile_image: null, active: true, sort_order: i }) as unknown as Collection);
+
 const BENTO: Record<number, { grid: string; cells: string[]; wrap?: string }> = {
   4: {
     grid: "grid-cols-2 sm:grid-cols-[1fr_1.2fr_1fr]",
@@ -300,7 +300,15 @@ const BENTO: Record<number, { grid: string; cells: string[]; wrap?: string }> = 
   },
 };
 
-function CollectionTile({ collection: c, href, cell, delay, comingSoon, compact, eager }: { collection: Collection; href: string; cell: string; delay: number; comingSoon?: boolean; compact?: boolean; eager?: boolean }) {
+function CollectionTile({ collection: c, href, cell, delay, comingSoon, compact, eager, placeholder }: { collection: Collection; href: string; cell: string; delay: number; comingSoon?: boolean; compact?: boolean; eager?: boolean; placeholder?: boolean }) {
+  if (placeholder) {
+    // Same size and place as a real tile, no link, no text.
+    return (
+      <div className={`${cell} min-h-0`} aria-hidden="true">
+        <div className="h-full w-full animate-shimmer rounded-2xl bg-stone-200 sm:rounded-3xl" />
+      </div>
+    );
+  }
   return (
     <div className={`${cell} animate-fade-rise-in min-h-0`} style={{ animationDelay: `${delay}ms` }}>
       <Link

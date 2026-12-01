@@ -1,8 +1,27 @@
 @import "tailwindcss";
 
+/* While Inter / Playfair Display are still downloading, the phone shows a stand-in font. These two stand-ins are
+   stretched to the same width and line height as the real fonts, so the text does not jump when the real fonts arrive. */
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Helvetica");
+  size-adjust: 107.36%;
+  ascent-override: 90.23%;
+  descent-override: 22.47%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Playfair Fallback";
+  src: local("Times New Roman"), local("Liberation Serif"), local("Times");
+  size-adjust: 113.96%;
+  ascent-override: 94.95%;
+  descent-override: 22.03%;
+  line-gap-override: 0%;
+}
+
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "Playfair Display", ui-serif, Georgia, serif;
+  --font-sans: "Inter", "Inter Fallback", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Playfair Display", "Playfair Fallback", ui-serif, Georgia, serif;
 }
 
 body {
