@@ -57,7 +57,7 @@ export function SEO({ title, description, image, canonicalPath, jsonLd, ogType =
 
     const desc = tidyDescription(description || siteConfig.tagline);
     // Pages without their own picture fall back to the logo, so a previous product's photo never sticks.
-    const shareImage = image || `${siteConfig.url}/icon-512.png`;
+    const shareImage = image || `${siteConfig.url}/share-default.png`;
     const pageUrl = `${siteConfig.url}${canonicalPath || ""}`;
 
     setMeta("description", desc);
