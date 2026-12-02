@@ -3,6 +3,9 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
+import { startClsDebug } from "@/lib/clsDebug";
+
+startClsDebug();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
