@@ -176,15 +176,20 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
             >
               ›
             </button>
-            <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1.5">
+            <div className="absolute bottom-2 left-1/2 flex -translate-x-1/2">
               {Array.from({ length: total }, (_, i) => (
                 <button
                   key={i}
                   type="button"
                   aria-label={`Go to slide ${i + 1}`}
                   onClick={() => go(i, i > active ? 1 : -1)}
-                  className={`h-1.5 rounded-full transition-all ${i === active ? "w-5 bg-white" : "w-1.5 bg-white/50"}`}
-                />
+                  className="flex h-5 w-4 items-center justify-center"
+                >
+                  {/* Fixed-size button; only the dot inside is stretched (transform), so the other dots never move sideways. */}
+                  <span
+                    className={`block h-1.5 w-4 origin-center rounded-full transition-[transform,background-color] duration-300 ${i === active ? "scale-x-100 bg-white" : "scale-x-[0.3] bg-white/50"}`}
+                  />
+                </button>
               ))}
             </div>
           </>
