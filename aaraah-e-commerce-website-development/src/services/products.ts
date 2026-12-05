@@ -22,7 +22,7 @@ const PRODUCT_SELECT = `
 const CARD_LITE_SELECT =
   "id,brand,parent_sku,name,slug,category_id,collection_id,active,created_at," +
   "collection:collections(id,name,slug)," +
-  "variants:product_variants(id,product_id,sku,color,color_group,color_hex,price,sale_price,discount_percent,discount_amount,stock_quantity,is_available,active,collection_id,sort_order,created_at,attributes," +
+  "variants:product_variants(id,product_id,sku,color,color_group,color_hex,price,sale_price,discount_percent,discount_amount,stock_quantity,is_available,active,collection_id,sort_order,created_at,attributes,fabric_type,best_for," +
   "images:product_images(id,variant_id,url,thumb_url,alt_text,sort_order))";
 
 // The card list is remembered for 2 minutes inside the open page, so moving between Home, categories and
@@ -484,41 +484,46 @@ export async function fetchHomeFeed(
   return { latest: pool.slice(0, latestCount), collectionRows };
 }
 
-export async function fetchSimilarVariants(currentVariantId: string, limit = 8): Promise<SimilarItem[]> {
-  // "Similar" is per-SKU, not per-product: sibling colours of the SAME design
-  // count too, since each SKU is its own listing. We only ever exclude the
-  // one variant the customer is currently looking at.
-  const all = await loadCardFeed();
-  const products = all
-    .slice()
-    .sort((x, y) => new Date(y.created_at).getTime() - new Date(x.created_at).getTime())
-    .slice(0, 24)
-    .map(sortVariantImages);
-  // The card of the colour being viewed (all its variations) is left out; every other Main Color is one card.
-  let currentProductId: string | null = null;
-  let currentKey: string | null = null;
-  for (const product of all) {
-    const cur = product.variants.find((v) => v.id === currentVariantId);
-    if (cur) {
-      currentProductId = product.id;
-      currentKey = mainColorKey(cur);
-      break;
-    }
-  }
-  const pool: SimilarItem[] = [];
-  products.forEach((product) => {
-    const variants = product.variants.filter((v) => {
-      if (!v.active || v.id === currentVariantId) return false;
-      return !(currentKey && product.id === currentProductId && mainColorKey(v) === currentKey);
-    });
-    pool.push(...groupByMainColor(product, variants));
+/** Deterministic ranking over the full active catalogue. One card per Main Color. */
+export function rankSimilarVariants(all: ProductWithVariants[], currentVariantId: string, limit = 8): SimilarItem[] {
+  const currentProduct = all.find((p) => p.active && p.variants.some((v) => v.active && v.id === currentVariantId));
+  const current = currentProduct?.variants.find((v) => v.id === currentVariantId);
+  if (!currentProduct || !current) return [];
+  const currentKey = mainColorKey(current);
+  const norm = (value: string | null | undefined) => (value || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const matches = (a: string | null | undefined, b: string | null | undefined) => !!norm(a) && norm(a) === norm(b);
+  const price = effectivePrice(current);
+  const collection = variantCollectionId(currentProduct, current);
+  const pool = all.filter((p) => p.active).flatMap((product) => {
+    const sorted = sortVariantImages(product);
+    return groupByMainColor(sorted, sorted.variants.filter((v) =>
+      v.active && v.id !== currentVariantId && !(product.id === currentProduct.id && mainColorKey(v) === currentKey)
+    ));
   });
-
-  for (let i = pool.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
+  function rank(item: SimilarItem) {
+    const { product, variant } = item;
+    const available = variant.is_available && variant.stock_quantity > 0;
+    const sameDesign = product.id === currentProduct!.id;
+    const category = !!currentProduct!.category_id && product.category_id === currentProduct!.category_id;
+    const sameCollection = !!collection && variantCollectionId(product, variant) === collection;
+    const fabric = matches(current!.fabric_type, variant.fabric_type);
+    const occasion = matches(current!.best_for, variant.best_for);
+    const candidatePrice = effectivePrice(variant);
+    const priceDistance = price > 0 && candidatePrice > 0 ? Math.abs(Math.log(candidatePrice / price)) : Infinity;
+    // Category (and sibling designs) dominate other relevance signals, stock comes first.
+    return { available: Number(available), relevance: Number(sameDesign)*100 + Number(category)*40 + Number(fabric)*12 + Number(occasion)*8 + Number(sameCollection)*4, priceDistance };
   }
-  return pool.slice(0, limit);
+  return pool.map((item) => ({ item, rank: rank(item) })).sort((a,b) =>
+    b.rank.available - a.rank.available ||
+    b.rank.relevance - a.rank.relevance ||
+    (a.rank.priceDistance === b.rank.priceDistance ? 0 : a.rank.priceDistance - b.rank.priceDistance) ||
+    (Date.parse(b.item.variant.created_at) || 0) - (Date.parse(a.item.variant.created_at) || 0) ||
+    a.item.variant.id.localeCompare(b.item.variant.id)
+  ).slice(0, Math.max(0, Math.floor(limit))).map(({item}) => item);
+}
+
+export async function fetchSimilarVariants(currentVariantId: string, limit = 8): Promise<SimilarItem[]> {
+  return rankSimilarVariants(await loadCardFeed(), currentVariantId, limit);
 }
 
 export async function fetchVariantById(id: string): Promise<ProductVariant | null> {

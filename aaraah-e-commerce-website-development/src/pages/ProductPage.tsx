@@ -95,9 +95,7 @@ export default function ProductPage() {
       const initialVariant = match || activeVariants[0] || null;
       setSelectedVariant(initialVariant);
       setQuantity(1);
-      if (initialVariant) {
-        fetchSimilarVariants(initialVariant.id).then(setSimilar).catch(() => {});
-      }
+
     } catch (err) {
       setError(friendlyError(err, "Could not load this product."));
     } finally {
@@ -115,10 +113,22 @@ export default function ProductPage() {
     if (match && match.id !== selectedVariant?.id) {
       setSelectedVariant(match);
       setQuantity(1);
-      fetchSimilarVariants(match.id).then(setSimilar).catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [variantParam, product]);
+
+  // Recompute for every colour selection and discard obsolete async results.
+  const similarVariantId = selectedVariant?.id;
+  useEffect(() => {
+    let current = true;
+    setSimilar([]);
+    if (!loading && similarVariantId) {
+      fetchSimilarVariants(similarVariantId).then((items) => {
+        if (current) setSimilar(items);
+      }).catch(() => {});
+    }
+    return () => { current = false; };
+  }, [similarVariantId, loading]);
 
   // Analytics: one "view item" each time a colour is shown.
   useEffect(() => {

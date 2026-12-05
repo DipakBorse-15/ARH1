@@ -132,3 +132,36 @@ test("settings update only changed values and rejects concurrent edit",async()=>
   assert.deepEqual(db.calls[0].patch,{tagline:"new"});
   assert.equal(db.calls[0].filters["is:tagline"],null);
 });
+
+test("similar products rank full catalogue deterministically and exclude current Main Color", () => {
+  const { rankSimilarVariants } = load("services/products.ts");
+  const v = (id, patch = {}) => ({id,active:true,is_available:true,stock_quantity:3,color_group:id,color:id,price:1000,sale_price:null,created_at:"2026-01-01",images:[],sort_order:0,fabric_type:"Silk",best_for:"Wedding",...patch});
+  const p = (id, variants, patch = {}) => ({id,active:true,category_id:"saree",collection_id:"festive",variants,...patch});
+  const current = v("current",{color_group:"Red"});
+  const all = [
+    p("current-product",[current,v("same-red",{color_group:"Red"}),v("sibling",{color_group:"Blue"})]),
+    p("near-fabric",[v("near",{price:1050})]),
+    p("far-price",[v("far",{price:4000})]),
+    p("other-fabric",[v("cotton",{fabric_type:"Cotton",best_for:"Daily Wear"})]),
+    p("wrong-category",[v("kurta")],{category_id:"kurta"}),
+    p("unavailable",[v("out",{is_available:false,stock_quantity:0})]),
+    p("inactive-product",[v("hidden")],{active:false}),
+    p("inactive-variant",[v("hidden-variant",{active:false})]),
+    ...Array.from({length:30},(_,i)=>p("distractor-"+i,[v("distractor-"+i,{fabric_type:"Linen",best_for:"Daily Wear",created_at:"2026-12-01"})],{category_id:"other"}))
+  ];
+  const result = rankSimilarVariants(all, "current", 4).map(x=>x.variant.id);
+  assert.deepEqual(result,["sibling","near","far","cotton"]);
+  assert.deepEqual(rankSimilarVariants(all.slice().reverse(),"current",4).map(x=>x.variant.id),result);
+  const ids=rankSimilarVariants(all,"current",100).map(x=>x.variant.id);
+  for(const hidden of ["current","same-red","hidden","hidden-variant"]) assert.ok(!ids.includes(hidden));
+  assert.equal(ids.at(-1),"out");
+  assert.deepEqual(rankSimilarVariants(all,"missing"),[]);
+  assert.deepEqual(rankSimilarVariants(all,"current",0),[]);
+});
+test("similar products group variations and prefer available representative",()=>{
+  const {rankSimilarVariants}=load("services/products.ts");
+  const v=(id,patch={})=>({id,active:true,color_group:"Red",is_available:true,stock_quantity:1,price:1000,sale_price:null,created_at:"2026-01-01",images:[],...patch});
+  const p=(id,variants)=>({id,active:true,category_id:"saree",variants});
+  const all=[p("a",[v("current")]),p("b",[v("unavailable",{stock_quantity:0,is_available:false,sort_order:0}),v("available",{sort_order:1})])];
+  assert.deepEqual(rankSimilarVariants(all,"current").map(x=>x.variant.id),["available"]);
+});
