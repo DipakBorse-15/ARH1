@@ -78,12 +78,21 @@ export async function fetchOrderById(orderId: string): Promise<Order | null> {
 
 // --- Admin ---
 export async function fetchAllOrdersAdmin(): Promise<Order[]> {
-  const { data, error } = await supabase
-    .from("orders")
-    .select("*, items:order_items(*)")
-    .order("created_at", { ascending: false });
-  if (error) throw error;
-  return data as Order[];
+  const all: Order[] = [];
+  let after: string | null = null;
+  while (true) {
+    let query = supabase.from("orders").select("*, items:order_items(*)").order("id").limit(250);
+    if (after) query = query.gt("id", after);
+    const { data, error } = await query;
+    if (error) throw error;
+    const page = (data || []) as Order[];
+    if (!page.length) break;
+    const next = page[page.length - 1].id;
+    if (!next || next === after) throw new Error("Could not paginate orders.");
+    all.push(...page);
+    after = next;
+  }
+  return all.sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id.localeCompare(a.id));
 }
 
 /** Thrown when the cancel-order function refused with a message meant for the user. */
@@ -119,9 +128,21 @@ export async function cancelOrder(orderId: string): Promise<CancelOrderResult> {
   return data as CancelOrderResult;
 }
 
-export async function updateOrderStatus(orderId: string, status: OrderStatus): Promise<void> {
-  const { error } = await supabase.from("orders").update({ status }).eq("id", orderId);
+export class OrderConflictError extends Error {
+  constructor() { super("This order changed elsewhere. Reloaded values must be reviewed before retrying."); }
+}
+type OrderGuard = Pick<Order, "status" | "payment_status" | "updated_at">;
+
+async function updateOrderGuarded(orderId: string, patch: Record<string, unknown>, expected?: OrderGuard): Promise<void> {
+  let query = supabase.from("orders").update(patch).eq("id", orderId);
+  if (expected) query = query.eq("status", expected.status).eq("payment_status", expected.payment_status).eq("updated_at", expected.updated_at);
+  const { data, error } = await query.select("id");
   if (error) throw error;
+  if (!data?.length) throw new OrderConflictError();
+}
+
+export async function updateOrderStatus(orderId: string, status: OrderStatus, expected?: OrderGuard): Promise<void> {
+  await updateOrderGuarded(orderId, { status }, expected);
 }
 
 /**
@@ -132,12 +153,11 @@ export async function updateOrderStatus(orderId: string, status: OrderStatus): P
 export async function updateOrderPaymentStatus(
   orderId: string,
   paymentStatus: PaymentStatus,
-  opts?: { alsoConfirm?: boolean }
+  opts?: { alsoConfirm?: boolean; expected?: OrderGuard }
 ): Promise<void> {
   const patch: { payment_status: PaymentStatus; status?: OrderStatus } = { payment_status: paymentStatus };
   if (opts?.alsoConfirm) patch.status = "confirmed";
-  const { error } = await supabase.from("orders").update(patch).eq("id", orderId);
-  if (error) throw error;
+  await updateOrderGuarded(orderId, patch, opts?.expected);
 }
 
 /** Reads the real message of a failed database function call (e.g. "Wrong code"). */
@@ -282,7 +302,7 @@ export interface ShippingInput {
 }
 
 /** Admin: save courier/tracking details; with `markShipped` the order also becomes "shipped". */
-export async function saveShippingDetails(orderId: string, input: ShippingInput, markShipped: boolean): Promise<Partial<Order>> {
+export async function saveShippingDetails(orderId: string, input: ShippingInput, markShipped: boolean, expected?: OrderGuard): Promise<Partial<Order>> {
   const patch: Record<string, unknown> = {
     courier_name: input.courier_name.trim() || null,
     tracking_number: input.tracking_number.trim() || null,
@@ -292,8 +312,7 @@ export async function saveShippingDetails(orderId: string, input: ShippingInput,
     patch.status = "shipped";
     patch.shipped_at = new Date().toISOString();
   }
-  const { error } = await supabase.from("orders").update(patch).eq("id", orderId);
-  if (error) throw error;
+  await updateOrderGuarded(orderId, patch, expected);
   return patch as Partial<Order>;
 }
 

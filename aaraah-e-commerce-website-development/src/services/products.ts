@@ -623,7 +623,7 @@ export async function upsertVariant(variant: Partial<ProductVariant>) {
  * as `updateProductQuick`. Use this for quick inline edits (price, collection).
  */
 /** What the page saw when it was opened. A save is refused when the database no longer has these values. */
-export type VariantGuard = { price?: number; sale_price?: number | null; stock_quantity?: number };
+export type VariantGuard = { price?: number; sale_price?: number | null; stock_quantity?: number; updated_at?: string };
 
 /** Thrown when a colour was changed by someone/something else (e.g. a new order took stock) after the page was opened. */
 export class VariantConflictError extends Error {
@@ -658,6 +658,7 @@ export async function updateVariantQuick(
   let q = supabase.from("product_variants").update(fullPatch).eq("id", id);
   // Compare-and-swap: only write if the guarded columns still hold what the page saw.
   if (guard) {
+    if (guard.updated_at !== undefined) q = q.eq("updated_at", guard.updated_at);
     if (guard.price !== undefined) q = q.eq("price", guard.price);
     if (guard.sale_price !== undefined) q = guard.sale_price === null ? q.is("sale_price", null) : q.eq("sale_price", guard.sale_price);
     if (guard.stock_quantity !== undefined) q = q.eq("stock_quantity", guard.stock_quantity);
@@ -682,14 +683,14 @@ export async function updateVariantFromForm(original: ProductVariant, edited: Pr
     if (skip.has(key as string)) continue;
     if (JSON.stringify(edited[key] ?? null) !== JSON.stringify(original[key] ?? null)) patch[key] = edited[key];
   }
-  const guard: VariantGuard = {};
+  const guard: VariantGuard = { updated_at: original.updated_at };
   if ("price" in patch || "sale_price" in patch) {
     guard.price = original.price;
     guard.sale_price = original.sale_price ?? null;
   }
   if ("stock_quantity" in patch) guard.stock_quantity = original.stock_quantity;
   if (!Object.keys(patch).length) return original;
-  return updateVariantQuick(original.id, patch as Partial<ProductVariant> as never, Object.keys(guard).length ? guard : undefined);
+  return updateVariantQuick(original.id, patch as Partial<ProductVariant> as never, guard);
 }
 
 /** Bulk "Save All" for the admin SKU-search quick-edit table. Each row is
@@ -706,6 +707,15 @@ export async function updateVariantsBulk(
     else failed.push({ id: edits[i].id, error: r.reason instanceof Error ? r.reason.message : String(r.reason) });
   });
   return { succeeded, failed };
+}
+
+/** Publish only the draft created by the current New Listing operation. */
+export async function publishVariantDraft(id: string, productId: string, sku: string) {
+  const { data, error } = await supabase.from("product_variants").update({ active: true })
+    .eq("id", id).eq("product_id", productId).eq("sku", sku).eq("active", false).select().maybeSingle();
+  if (error) throw error;
+  if (!data) throw new VariantConflictError();
+  return data as ProductVariant;
 }
 
 export async function deleteVariant(id: string) {

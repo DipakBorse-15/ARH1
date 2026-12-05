@@ -162,7 +162,10 @@ export default function MobileProductsPage() {
         // Someone/something changed this colour a moment ago (e.g. a new order took stock): save nothing,
         // show the fresh numbers and let the owner decide again.
         const fresh = await fetchVariantLight(row.id).catch(() => null);
-        if (fresh) setRows((prev) => prev.map((r) => (r.id === row.id ? fresh : r)));
+        if (fresh) {
+          setRows((prev) => prev.map((r) => (r.id === row.id ? fresh : r)));
+          resetDraft(row.id); // do not silently rebase an old absolute stock edit onto new stock
+        }
         setNotes((p) => ({
           ...p,
           [row.id]:

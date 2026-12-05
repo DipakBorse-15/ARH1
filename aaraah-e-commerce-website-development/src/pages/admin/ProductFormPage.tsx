@@ -118,10 +118,11 @@ export default function ProductFormPage() {
     const p = Number(price);
     const s = sale === null || sale === "" || sale === undefined ? null : Number(sale);
     const st = Number(stock);
-    if (!Number.isFinite(p) || p <= 0) return "Price must be more than 0";
-    if (s !== null && (!Number.isFinite(s) || s <= 0)) return "Sale price must be more than 0 (or leave it empty)";
+    const money = (n: number) => Number.isFinite(n) && n > 0 && n < 100_000_000 && Math.abs(n * 100 - Math.round(n * 100)) < 0.000001;
+    if (!money(p)) return "MRP must be positive, up to 2 decimals";
+    if (s !== null && !money(s)) return "Selling price must be positive, up to 2 decimals (or leave it empty)";
     if (s !== null && s > p) return "Sale price cannot be higher than the price";
-    if (!Number.isInteger(st) || st < 0) return "Stock must be a whole number, 0 or more";
+    if (!Number.isInteger(st) || st < 0 || st > 999999) return "Stock must be a whole number from 0 to 999999";
     return null;
   }
 
@@ -146,7 +147,7 @@ export default function ProductFormPage() {
         attributes: newVariant.size.trim() ? { size: newVariant.size.trim() } : {},
         sku: newVariant.sku,
         price: Number(newVariant.price),
-        sale_price: newVariant.sale_price ? Number(newVariant.sale_price) : null,
+        sale_price: newVariant.sale_price && Number(newVariant.sale_price) < Number(newVariant.price) ? Number(newVariant.sale_price) : null,
         stock_quantity: Number(newVariant.stock_quantity),
         is_available: Number(newVariant.stock_quantity) > 0,
         active: true,
@@ -160,34 +161,27 @@ export default function ProductFormPage() {
     }
   }
 
-  async function handleUpdateVariant(v: ProductVariant) {
+  async function handleUpdateVariant(v: ProductVariant, original: ProductVariant): Promise<ProductVariant | null> {
     const numberProblem = checkNumbers(v.price, v.sale_price, v.stock_quantity);
     if (numberProblem) {
       show(numberProblem, "error");
-      return;
+      return null;
     }
     try {
-      // Availability is derived from stock, not set by hand — in stock shows
-      // on the site automatically, out of stock shows "Out of stock"
-      // automatically. `active` stays true here; use "Delete variant" (or
-      // the design-level Published toggle) to actually remove a listing.
-      const original = variants.find((x) => x.id === v.id);
-      const edited = { ...v, color_group: normalizeMainColor(v.color_group) };
+      const edited = { ...v, color_group: normalizeMainColor(v.color_group),
+        sale_price: v.sale_price === v.price ? null : v.sale_price };
       if (!edited.color_group) {
         show("Main Color likhna zaroori hai (jaise Red, Blue).", "error");
-        return;
+        return null;
       }
-      if (original) await updateVariantFromForm(original, edited);
-      else await upsertVariant({ ...edited, is_available: v.stock_quantity > 0, active: true });
+      const saved = await updateVariantFromForm(original, edited);
       show("Variant updated", "success");
-      if (product.id) load(product.id, true);
+      if (product.id) await load(product.id, true);
+      return saved;
     } catch (err) {
-      if (err instanceof VariantConflictError) {
-        show(err.message, "error");
-        if (product.id) load(product.id, true);
-        return;
-      }
-      show(friendlyError(err), "error");
+      show(err instanceof VariantConflictError ? err.message : friendlyError(err), "error");
+      if (product.id) await load(product.id, true);
+      return null;
     }
   }
 
@@ -231,9 +225,10 @@ export default function ProductFormPage() {
   async function handleReorderImages(_variantId: string, orderedImageIds: string[]) {
     try {
       await reorderVariantImages(orderedImageIds);
-      if (product.id) load(product.id, true);
     } catch (err) {
       show(friendlyError(err), "error");
+    } finally {
+      if (product.id) await load(product.id, true);
     }
   }
 
@@ -261,6 +256,7 @@ export default function ProductFormPage() {
           </button>
         </div>
         <VariantCard
+          key={focusedVariant.id}
           variant={focusedVariant}
           onUpdate={handleUpdateVariant}
           onDelete={handleDeleteVariant}
@@ -372,9 +368,9 @@ export default function ProductFormPage() {
             <input type="color" value={newVariant.color_hex} onChange={(e) => setNewVariant({ ...newVariant, color_hex: e.target.value })} className="h-10 w-full rounded-lg border border-stone-300" />
             <input placeholder="Sizes (optional, e.g. S, M, L, XL)" value={newVariant.size} onChange={(e) => setNewVariant({ ...newVariant, size: e.target.value })} className={inputClass} />
             <input placeholder="SKU (unique)" required value={newVariant.sku} onChange={(e) => setNewVariant({ ...newVariant, sku: e.target.value })} className={inputClass} />
-            <input type="number" placeholder="Price" required value={newVariant.price} onChange={(e) => setNewVariant({ ...newVariant, price: Number(e.target.value) })} className={inputClass} />
-            <input type="number" placeholder="Sale price (optional)" value={newVariant.sale_price} onChange={(e) => setNewVariant({ ...newVariant, sale_price: e.target.value })} className={inputClass} />
-            <input type="number" placeholder="Stock quantity" required value={newVariant.stock_quantity} onChange={(e) => setNewVariant({ ...newVariant, stock_quantity: Number(e.target.value) })} className={inputClass} />
+            <input type="number" placeholder="Price" required min="0.01" step="0.01" value={Number.isNaN(newVariant.price) ? "" : newVariant.price} onChange={(e) => setNewVariant({ ...newVariant, price: e.target.value === "" ? NaN : Number(e.target.value) })} className={inputClass} />
+            <input type="number" min="0.01" step="0.01" placeholder="Sale price (optional)" value={newVariant.sale_price} onChange={(e) => setNewVariant({ ...newVariant, sale_price: e.target.value })} className={inputClass} />
+            <input type="number" placeholder="Stock quantity" required min="0" step="1" value={Number.isNaN(newVariant.stock_quantity) ? "" : newVariant.stock_quantity} onChange={(e) => setNewVariant({ ...newVariant, stock_quantity: e.target.value === "" ? NaN : Number(e.target.value) })} className={inputClass} />
             <button type="submit" className="rounded-full bg-rose-900 px-5 py-2 text-sm font-semibold text-white sm:col-span-3 sm:w-fit">
               Add variant
             </button>
@@ -394,13 +390,41 @@ function VariantCard({
   onReorderImages,
 }: {
   variant: ProductVariant;
-  onUpdate: (v: ProductVariant) => void;
+  onUpdate: (v: ProductVariant, original: ProductVariant) => Promise<ProductVariant | null>;
   onDelete: (id: string) => void;
   onUpload: (variantId: string, files: FileList) => void;
   onDeleteImage: (imageId: string) => void;
-  onReorderImages: (variantId: string, orderedImageIds: string[]) => void;
+  onReorderImages: (variantId: string, orderedImageIds: string[]) => Promise<void>;
 }) {
   const [local, setLocal] = useState(variant);
+  const [base, setBase] = useState(variant);
+  const [savingVariant, setSavingVariant] = useState(false);
+  const [reordering, setReordering] = useState(false);
+  const reorderLock = useRef(false);
+  const stale = base.updated_at !== variant.updated_at;
+  function loadLatest() { setBase(variant); setLocal(variant); }
+  async function saveLocal() {
+    if (stale || savingVariant) return;
+    setSavingVariant(true);
+    try {
+      const saved = await onUpdate(local, base);
+      if (saved) { setBase(saved); setLocal(saved); }
+    } finally { setSavingVariant(false); }
+  }
+  async function submitReorder(ids: string[]) {
+    if (reorderLock.current) return;
+    reorderLock.current = true;
+    setReordering(true);
+    try { await onReorderImages(variant.id, ids); }
+    finally { reorderLock.current = false; setReordering(false); }
+  }
+  function moveImage(index: number, dir: -1 | 1) {
+    const ids = (variant.images || []).map((i) => i.id);
+    const to = index + dir;
+    if (to < 0 || to >= ids.length) return;
+    [ids[index], ids[to]] = [ids[to], ids[index]];
+    void submitReorder(ids);
+  }
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
 
@@ -413,8 +437,9 @@ function VariantCard({
     const ids = (variant.images || []).map((i) => i.id);
     const from = ids.indexOf(dragId);
     const to = ids.indexOf(targetId);
+    if (from < 0 || to < 0) { setDragId(null); setOverId(null); return; }
     ids.splice(to, 0, ids.splice(from, 1)[0]);
-    onReorderImages(variant.id, ids);
+    void submitReorder(ids);
     setDragId(null);
     setOverId(null);
   }
@@ -461,18 +486,20 @@ function VariantCard({
           <input value={local.sku} onChange={(e) => setLocal({ ...local, sku: e.target.value })} className={inputClass} />
         </Labeled>
         <Labeled label="Price">
-          <input type="number" value={local.price} onChange={(e) => setLocal({ ...local, price: Number(e.target.value) })} className={inputClass} />
+          <input type="number" min="0.01" step="0.01" value={Number.isNaN(local.price) ? "" : local.price} onChange={(e) => setLocal({ ...local, price: e.target.value === "" ? NaN : Number(e.target.value) })} className={inputClass} />
         </Labeled>
         <Labeled label="Sale price">
           <input
             type="number"
+            min="0.01"
+            step="0.01"
             value={local.sale_price ?? ""}
             onChange={(e) => setLocal({ ...local, sale_price: e.target.value ? Number(e.target.value) : null })}
             className={inputClass}
           />
         </Labeled>
         <Labeled label="Stock">
-          <input type="number" value={local.stock_quantity} onChange={(e) => setLocal({ ...local, stock_quantity: Number(e.target.value) })} className={inputClass} />
+          <input type="number" min="0" step="1" value={Number.isNaN(local.stock_quantity) ? "" : local.stock_quantity} onChange={(e) => setLocal({ ...local, stock_quantity: e.target.value === "" ? NaN : Number(e.target.value) })} className={inputClass} />
         </Labeled>
       </div>
 
@@ -496,20 +523,22 @@ function VariantCard({
       />
 
       <div className="mt-3 flex items-center gap-2">
-        <button onClick={() => onUpdate(local)} className="rounded-full bg-stone-900 px-4 py-1.5 text-xs font-semibold text-white">
-          Save variant
+        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={local.active} onChange={(e) => setLocal({ ...local, active: e.target.checked })} /> Published</label>
+        <button type="button" onClick={() => void saveLocal()} disabled={stale || savingVariant} className="rounded-full bg-stone-900 px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+          {savingVariant ? "Saving…" : "Save variant"}
         </button>
+        {stale && <div role="alert" className="text-xs text-rose-700">This variant changed elsewhere. <button type="button" onClick={loadLatest} className="underline">Load latest values</button> before editing again.</div>}
       </div>
 
       <div className="mt-4 border-t border-stone-100 pt-4">
         <p className="mb-2 text-xs font-medium text-stone-500">
-          Images <span className="font-normal text-stone-400">— drag to reorder; first photo shows on the site</span>
+          Images <span className="font-normal text-stone-400">— drag or use arrows to reorder; first photo shows on the site</span>
         </p>
         <div className="flex flex-wrap gap-2">
           {(variant.images || []).map((img, i) => (
+            <div key={img.id} className="space-y-1">
             <div
-              key={img.id}
-              draggable
+              draggable={!reordering}
               onDragStart={() => setDragId(img.id)}
               onDragOver={(e) => {
                 e.preventDefault();
@@ -533,11 +562,16 @@ function VariantCard({
               )}
               <button
                 onClick={() => onDeleteImage(img.id)}
-                className="absolute right-0.5 top-0.5 hidden h-5 w-5 items-center justify-center rounded-full bg-black/60 text-xs text-white group-hover:flex"
+                className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-xs text-white"
                 aria-label="Remove image"
               >
                 ×
               </button>
+            </div>
+            <div className="flex justify-between gap-1">
+              <button type="button" disabled={reordering || i === 0} aria-label={`Move photo ${i + 1} earlier`} onClick={() => moveImage(i, -1)} className="min-h-8 min-w-7 rounded border border-stone-300 disabled:opacity-30">←</button>
+              <button type="button" disabled={reordering || i === (variant.images?.length ?? 0) - 1} aria-label={`Move photo ${i + 1} later`} onClick={() => moveImage(i, 1)} className="min-h-8 min-w-7 rounded border border-stone-300 disabled:opacity-30">→</button>
+            </div>
             </div>
           ))}
           <label className="flex h-24 w-16 cursor-pointer items-center justify-center rounded-lg border border-dashed border-stone-300 text-xs text-stone-400">

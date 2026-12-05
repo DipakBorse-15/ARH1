@@ -4,7 +4,7 @@ import { SEO } from "@/components/ui/SEO";
 import { LoadingState, ErrorState } from "@/components/ui/States";
 import { formatINR } from "@/components/product/PriceDisplay";
 import { useToast } from "@/contexts/ToastContext";
-import { CancelOrderError, cancelOrder, fetchOrderById, reopenOrderAdmin, saveShippingDetails, sendShippedEmail, updateOrderPaymentStatus, updateOrderStatus } from "@/services/orders";
+import { CancelOrderError, OrderConflictError, cancelOrder, fetchOrderById, reopenOrderAdmin, saveShippingDetails, sendShippedEmail, updateOrderPaymentStatus, updateOrderStatus } from "@/services/orders";
 import { markRefundedGuarded } from "@/services/adminOrders";
 import { friendlyError, supabase } from "@/lib/supabase";
 import type { Order, OrderStatus } from "@/types";
@@ -100,13 +100,13 @@ export default function AdminOrderDetailPage() {
     setUpdating(true);
     try {
       if (alsoMarkPaid) {
-        await updateOrderPaymentStatus(order.id, "paid", { alsoConfirm: true });
+        await updateOrderPaymentStatus(order.id, "paid", { alsoConfirm: true, expected: order });
         setOrder({ ...order, status: "confirmed", payment_status: "paid" });
         show("Order confirmed and payment marked received", "success");
         sendPaymentConfirmedEmail(order.id);
       } else {
         const firstConfirm = status === "confirmed" && order.status !== "confirmed";
-        await updateOrderStatus(order.id, status);
+        await updateOrderStatus(order.id, status, order);
         setOrder({ ...order, status });
         show("Order status updated", "success");
         // Delivered: thank-you + review request (soft failure only).
@@ -118,7 +118,9 @@ export default function AdminOrderDetailPage() {
         // COD has no payment step, so "Confirmed" is the customer's order-confirmation mail.
         if (firstConfirm && order.payment_method === "cod") sendPaymentConfirmedEmail(order.id);
       }
+      await load(order.id);
     } catch (err) {
+      if (err instanceof OrderConflictError) { show(err.message, "error"); await load(order.id); return; }
       const msg = (err as { message?: string })?.message ?? "";
       show(/not enough stock/i.test(msg) ? "Not enough stock to reopen this cancelled order." : friendlyError(err), "error");
     } finally {
@@ -178,7 +180,7 @@ export default function AdminOrderDetailPage() {
     if (!confirm(`Customer ko ₹${order.total} wapas de diya?\n\nPayment 'refunded' mark ho jayegi.${extra}`)) return;
     setUpdating(true);
     try {
-      const ok = await markRefundedGuarded(order.id);
+      const ok = await markRefundedGuarded(order.id, order);
       if (!ok) {
         show("Order abhi kisi aur ne badal diya. Page refresh karke dobara dekho.", "error");
       } else {
@@ -241,7 +243,7 @@ export default function AdminOrderDetailPage() {
     setShipBusy(true);
     try {
       {
-        const patch = await saveShippingDetails(order.id, ship, mode === "ship");
+        const patch = await saveShippingDetails(order.id, ship, mode === "ship", order);
         setOrder({ ...order, ...patch } as Order);
       }
       if (mode === "save") {
@@ -251,8 +253,10 @@ export default function AdminOrderDetailPage() {
         if (ok) show(mode === "ship" ? "Marked shipped and customer emailed" : "Details saved and tracking email sent", "success");
         else show(mode === "ship" ? "Marked shipped, but the email couldn't be sent." : "The email couldn't be sent.", "error");
       }
+      await load(order.id);
     } catch (err) {
-      show(friendlyError(err), "error");
+      if (err instanceof OrderConflictError) { show(err.message, "error"); await load(order.id); }
+      else show(friendlyError(err), "error");
     } finally {
       setShipBusy(false);
     }

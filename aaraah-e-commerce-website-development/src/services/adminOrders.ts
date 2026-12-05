@@ -26,17 +26,17 @@ export interface OrdersPage {
   hasMore: boolean;
 }
 
-/** Newest first. `before` = created_at of the last row already shown (loads the next page). */
+/** Newest first, with a unique timestamp + ID cursor to retain rows sharing a timestamp. */
 export async function fetchOrdersPageAdmin(opts: {
   /** "utr" = customer sent a UTR but the payment is not confirmed yet (still waiting for the admin to check). */
   status: OrderStatus | "all" | "utr";
   search: string;
-  before?: string | null;
+  before?: Pick<OrderListRow, "created_at" | "id"> | null;
 }): Promise<OrdersPage> {
   let q = supabase
     .from("orders")
     .select(LIST_COLUMNS)
-    .order("created_at", { ascending: false })
+    .order("created_at", { ascending: false }).order("id", { ascending: false })
     .limit(ORDERS_PAGE_SIZE + 1);
 
   if (opts.status === "utr") {
@@ -44,7 +44,7 @@ export async function fetchOrdersPageAdmin(opts: {
   } else if (opts.status !== "all") {
     q = q.eq("status", opts.status);
   }
-  if (opts.before) q = q.lt("created_at", opts.before);
+  if (opts.before) q = q.or(`created_at.lt.${opts.before.created_at},and(created_at.eq.${opts.before.created_at},id.lt.${opts.before.id})`);
 
   // Letters, digits and spaces only, so nothing typed can break the filter.
   const term = opts.search.replace(/[^A-Za-z0-9 ]/g, "").trim();
@@ -95,13 +95,11 @@ export function markDeliveredGuarded(orderId: string): Promise<boolean> {
 }
 
 /** Return / cancelled-after-payment: the money was given back to the customer. Only a "paid" order can be refunded. */
-export async function markRefundedGuarded(orderId: string): Promise<boolean> {
-  const { data, error } = await supabase
-    .from("orders")
-    .update({ payment_status: "refunded" })
-    .eq("id", orderId)
-    .eq("payment_status", "paid")
-    .select("id");
+export async function markRefundedGuarded(orderId: string, expected?: Pick<Order, "status" | "updated_at">): Promise<boolean> {
+  let query = supabase.from("orders").update({ payment_status: "refunded" }).eq("id", orderId)
+    .eq("payment_status", "paid").in("status", ["cancelled", "shipped", "delivered"]);
+  if (expected) query = query.eq("status", expected.status).eq("updated_at", expected.updated_at);
+  const { data, error } = await query.select("id");
   if (error) throw error;
   return !!data && data.length > 0;
 }
@@ -137,12 +135,22 @@ export type BoardOrder = OrderListRow & { courier_name: string | null; tracking_
 
 /** Every order that is still moving (pending -> shipped), newest first. Delivered / cancelled live in the List view. */
 export async function fetchBoardOrdersAdmin(): Promise<BoardOrder[]> {
-  const { data, error } = await supabase
-    .from("orders")
-    .select(`${LIST_COLUMNS}, courier_name, tracking_number`)
-    .in("status", ["pending", "confirmed", "processing", "shipped"])
-    .order("created_at", { ascending: false })
-    .limit(300);
-  if (error) throw error;
-  return (data || []) as unknown as BoardOrder[];
+  const all: BoardOrder[] = [];
+  let after: string | null = null;
+  while (true) {
+    let query = supabase.from("orders")
+      .select(`${LIST_COLUMNS}, courier_name, tracking_number`)
+      .in("status", ["pending", "confirmed", "processing", "shipped"])
+      .order("id").limit(300);
+    if (after) query = query.gt("id", after);
+    const { data, error } = await query;
+    if (error) throw error;
+    const page = (data || []) as unknown as BoardOrder[];
+    if (!page.length) break;
+    const next = page[page.length - 1].id;
+    if (!next || next === after) throw new Error("Could not paginate orders.");
+    all.push(...page);
+    after = next;
+  }
+  return all.sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id.localeCompare(a.id));
 }

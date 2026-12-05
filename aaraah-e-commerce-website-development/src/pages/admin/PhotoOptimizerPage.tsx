@@ -53,6 +53,7 @@ export default function PhotoOptimizerPage() {
   const [saved, setSaved] = useState(0);
   const [thumbRunning, setThumbRunning] = useState(false);
   const [thumbDone, setThumbDone] = useState(0);
+  const [thumbTotal, setThumbTotal] = useState(0);
   const [thumbFailed, setThumbFailed] = useState<string[]>([]);
 
   useEffect(() => {
@@ -99,12 +100,13 @@ export default function PhotoOptimizerPage() {
   const bigTotal = big.reduce((s, r) => s + (r.bytes as number), 0);
 
   async function optimise() {
-    if (!big.length) return;
+    if (!ENABLE_SHRINK || !big.length || running || scanning || thumbRunning) return;
     setRunning(true);
     setDone(0);
     setFailed([]);
     setSaved(0);
     const list = [...big];
+    let successes = 0;
     await pool(list, 2, async (r) => {
       try {
         const res = await fetch(r.url, { cache: "no-store" });
@@ -125,6 +127,7 @@ export default function PhotoOptimizerPage() {
           throw upd.error;
         }
         await supabase.storage.from(BUCKET).remove([r.storage_path]);
+        successes++;
         setSaved((s) => s + (original.size - small.size));
         setRows((prev) => (prev || []).map((x) => (x.id === r.id ? { ...x, storage_path: path, url: newUrl, bytes: small.size } : x)));
       } catch (err) {
@@ -134,18 +137,21 @@ export default function PhotoOptimizerPage() {
       }
     });
     setRunning(false);
-    show("Photo optimise ho gayi", "success");
+    show(`${successes}/${list.length} photos optimized; ${list.length - successes} skipped or failed.`, successes === list.length ? "success" : "error");
   }
 
   // Photos that live in our own storage and have no small copy yet.
   const needThumb = (rows || []).filter((r) => !r.thumb_url && r.url.includes(`/${BUCKET}/`));
 
   async function makeThumbs() {
-    if (!needThumb.length) return;
+    if (!needThumb.length || thumbRunning || scanning || running) return;
+    const list = [...needThumb];
+    let successes = 0;
+    setThumbTotal(list.length);
     setThumbRunning(true);
     setThumbDone(0);
     setThumbFailed([]);
-    await pool([...needThumb], 3, async (r) => {
+    await pool(list, 3, async (r) => {
       try {
         const res = await fetch(r.url);
         if (!res.ok) throw new Error(`photo download failed (${res.status})`);
@@ -158,11 +164,10 @@ export default function PhotoOptimizerPage() {
         const up = await supabase.storage.from(BUCKET).upload(path, small, { upsert: false, cacheControl: "31536000" });
         if (up.error) throw up.error;
         const turl = supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
-        const upd = await supabase.from("product_images").update({ thumb_path: path, thumb_url: turl }).eq("id", r.id);
-        if (upd.error) {
-          await supabase.storage.from(BUCKET).remove([path]);
-          throw upd.error;
-        }
+        const upd = await supabase.from("product_images").update({ thumb_path: path, thumb_url: turl }).eq("id", r.id).eq("url", r.url).is("thumb_url", null).select("id").maybeSingle();
+        if (upd.error) throw upd.error;
+        if (!upd.data) throw new Error("Photo changed during processing. Reload before retrying.");
+        successes++;
         setRows((prev) => (prev || []).map((x) => (x.id === r.id ? { ...x, thumb_url: turl } : x)));
       } catch (err) {
         setThumbFailed((f) => [...f, `${r.storage_path}: ${err instanceof Error ? err.message : friendlyError(err)}`]);
@@ -171,7 +176,7 @@ export default function PhotoOptimizerPage() {
       }
     });
     setThumbRunning(false);
-    show("Thumbnails ban gaye", "success");
+    show(`${successes}/${list.length} thumbnails created; ${list.length - successes} skipped or failed.`, successes === list.length ? "success" : "error");
   }
 
   if (!rows) return <LoadingState />;
@@ -190,7 +195,7 @@ export default function PhotoOptimizerPage() {
           Thumbnails (chhoti copy, ~640 px) baaki: <b>{needThumb.length}</b> / {rows.length} photos. Badi photo aur uske links jaise ke taise rehte hain, kuch delete nahi hota.
         </p>
         <button onClick={makeThumbs} disabled={thumbRunning || scanning || running || needThumb.length === 0} className="mt-3 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
-          {thumbRunning ? `Thumbnails ban rahe hain… ${thumbDone}/${needThumb.length + thumbDone}` : `Step 2: ${needThumb.length} thumbnails banao`}
+          {thumbRunning ? `Thumbnails ban rahe hain… ${thumbDone}/${thumbTotal}` : `Step 2: ${needThumb.length} thumbnails banao`}
         </button>
         <p className="mt-2 text-xs text-stone-500">Ye page khula rakho jab tak chale. Beech me ruk jaye to dobara dabao, jo ban chuke wo chhod kar aage badhega. Ek baar ~{mb(needThumb.length * 360 * 1024)} download hota hai.</p>
         {thumbFailed.length > 0 && (
@@ -203,7 +208,7 @@ export default function PhotoOptimizerPage() {
       </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <button onClick={scan} disabled={scanning || running || rows.length === 0} className="rounded-lg bg-rose-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+        <button onClick={scan} disabled={scanning || running || thumbRunning || rows.length === 0} className="rounded-lg bg-rose-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
           {scanning ? `Naap raha hu… ${scanned}/${rows.length}` : "Step 1: Photos ka size naapo"}
         </button>
         <label className="flex items-center gap-2 text-sm text-stone-600">

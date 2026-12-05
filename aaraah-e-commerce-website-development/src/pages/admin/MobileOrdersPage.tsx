@@ -85,7 +85,7 @@ export default function MobileOrdersPage() {
     const id = requestId.current;
     setLoadingMore(true);
     try {
-      const page = await fetchOrdersPageAdmin({ status, search, before: last.created_at });
+      const page = await fetchOrdersPageAdmin({ status, search, before: { created_at: last.created_at, id: last.id } });
       if (id !== requestId.current) return; // filter changed meanwhile
       setRows((prev) => {
         const seen = new Set(prev.map((r) => r.id));

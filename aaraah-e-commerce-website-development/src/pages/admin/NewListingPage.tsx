@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizeMainColor } from "@/lib/mainColor";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { SEO } from "@/components/ui/SEO";
@@ -11,13 +11,14 @@ import {
   fetchLastVariantOf,
   fetchParentOptions,
   upsertVariant,
+  publishVariantDraft,
   uploadProductImage,
   type ParentOption,
 } from "@/services/products";
 import { friendlyError } from "@/lib/supabase";
 import { shortSlug } from "@/lib/slugs";
 import { variantSeoDescription, variantSeoTitle } from "@/lib/seoText";
-import type { Category, Collection } from "@/types";
+import type { Category, Collection, ProductVariant } from "@/types";
 
 const inputClass = "w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-rose-900 focus:outline-none";
 const labelClass = "mb-1 block text-xs font-medium text-stone-600";
@@ -94,6 +95,9 @@ export default function NewListingPage() {
   const [child, setChild] = useState<ChildForm>(EMPTY_CHILD);
   const [files, setFiles] = useState<File[]>([]);
   const [justAdded, setJustAdded] = useState<string[]>([]);
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const busy = useRef(false);
+  const draft = useRef<{ saved: ProductVariant; uploaded: number; files: File[] } | null>(null);
 
   useEffect(() => {
     fetchCategories().then(setCategories).catch(() => {});
@@ -224,15 +228,17 @@ export default function NewListingPage() {
 
   async function handleSaveChild(e: React.FormEvent, addAnother: boolean) {
     e.preventDefault();
-    if (!parent) return;
+    if (!parent || busy.current) return;
     const problem = validateChild();
     if (problem) {
       show(problem, "error");
       return;
     }
+    busy.current = true;
     setSaving(true);
     try {
       const stock = Number(child.stock_quantity || 0);
+      if (!draft.current) {
       const saved = await upsertVariant({
         product_id: parent.id,
         color: child.color.trim(),
@@ -243,7 +249,7 @@ export default function NewListingPage() {
         sale_price: numOrNull(child.sale_price),
         stock_quantity: stock,
         is_available: stock > 0,
-        active: true,
+        active: false,
         attributes: child.size.trim() ? { size: child.size.trim() } : {},
         fabric_type: child.fabric_type.trim() || null,
         work_type: child.work_type.trim() || null,
@@ -260,12 +266,20 @@ export default function NewListingPage() {
         collection_id: child.collection_id || null,
         sort_order: parent.variants.length,
       });
-      let uploaded = 0;
-      for (const file of files) {
-        const { path, url, thumb_path, thumb_url } = await uploadProductImage(file, saved.id);
-        await addVariantImage({ variant_id: saved.id, storage_path: path, url, thumb_path, thumb_url, alt_text: parent.name, sort_order: uploaded });
-        uploaded += 1;
+      draft.current = { saved, uploaded: 0, files: [...files] };
+      setDraftId(saved.id);
       }
+      const pending = draft.current;
+      const saved = pending.saved;
+      while (pending.uploaded < pending.files.length) {
+        const { path, url, thumb_path, thumb_url } = await uploadProductImage(pending.files[pending.uploaded], saved.id);
+        await addVariantImage({ variant_id: saved.id, storage_path: path, url, thumb_path, thumb_url, alt_text: parent.name, sort_order: pending.uploaded });
+        pending.uploaded++;
+      }
+      await publishVariantDraft(saved.id, parent.id, saved.sku);
+      const uploaded = pending.uploaded;
+      draft.current = null;
+      setDraftId(null);
       show(`${child.color} save ho gaya${uploaded ? ` (${uploaded} photo)` : ""}`, "success");
       const updated: ParentOption = { ...parent, variants: [...parent.variants, { id: saved.id, color: saved.color, sku: saved.sku }] };
       setParent(updated);
@@ -279,8 +293,9 @@ export default function NewListingPage() {
         navigate(`/admin/products/${parent.id}?variant=${saved.id}`);
       }
     } catch (err) {
-      show(friendlyError(err, "Save nahi hua. SKU pehle se kisi aur colour me to nahi?"), "error");
+      show(draft.current ? `Listing unpublished hai. Retry karo ya product editor se complete karo. ${friendlyError(err)}` : friendlyError(err, "Save nahi hua. SKU pehle se kisi aur colour me to nahi?"), "error");
     } finally {
+      busy.current = false;
       setSaving(false);
     }
   }
@@ -420,11 +435,12 @@ export default function NewListingPage() {
               Parent SKU: {parent.parent_sku || "—"} · {parent.variants.length} colour abhi tak
               {justAdded.length > 0 ? ` · is baar jode: ${justAdded.join(", ")}` : ""}
             </p>
-            <button type="button" onClick={() => { setStep("pick"); setParent(null); }} className="mt-1 text-xs text-rose-900 underline">
+            <button type="button" disabled={saving || !!draftId} onClick={() => { setStep("pick"); setParent(null); }} className="mt-1 text-xs text-rose-900 underline">
               Parent badlo
             </button>
           </div>
 
+          <fieldset disabled={saving || !!draftId} className="min-w-0 space-y-4">
           <section className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-6 sm:grid-cols-2">
             <p className="sm:col-span-2 text-sm font-semibold text-stone-800">Colour, SKU, price</p>
             <Field label="Main Color * (customer filter + card par dikhega)" value={child.color_group} onChange={(v) => setC("color_group", v)} placeholder="Blue" />
@@ -487,9 +503,11 @@ export default function NewListingPage() {
             </section>
           )}
 
+          </fieldset>
+          {draftId && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Unpublished draft saved. Retry to finish uploading photos, or <Link className="underline" to={`/admin/products/${parent.id}?variant=${draftId}`}>finish in product editor</Link>.</p>}
           <div className="flex flex-wrap gap-3">
             <button disabled={saving} className="rounded-full bg-rose-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
-              {saving ? "Saving…" : "Save"}
+              {saving ? "Saving…" : draftId ? "Retry and publish" : "Save"}
             </button>
             <button
               type="button"

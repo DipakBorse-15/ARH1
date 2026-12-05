@@ -17,9 +17,11 @@ export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [limit, setLimit] = useState(100);
   const { user } = useAuth();
   const [sp] = useSearchParams();
   const q = (sp.get("q") || "").trim().toLowerCase();
+  useEffect(() => setLimit(100), [statusFilter, q]);
 
   // Delete one order: needs the last 4 characters of its order number.
   const [deleting, setDeleting] = useState<Order | null>(null);
@@ -177,7 +179,7 @@ export default function AdminOrdersPage() {
               </tr>
             </thead>
             <tbody>
-              {shown.map((o) => (
+              {shown.slice(0, limit).map((o) => (
                 <tr key={o.id} className="border-t border-stone-100">
                   <td className="p-3 font-medium text-stone-800">{o.order_number}</td>
                   <td className="p-3 text-stone-500">{o.full_name}</td>
@@ -216,6 +218,8 @@ export default function AdminOrdersPage() {
           </table>
         </div>
       )}
+
+      {!loading && shown.length > limit && <button type="button" onClick={() => setLimit((n) => n + 100)} className="mt-4 rounded-full border border-stone-300 px-5 py-2 text-sm font-medium text-rose-900">Show more ({shown.length - limit})</button>}
 
       {deleting && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4" role="dialog" aria-modal="true">

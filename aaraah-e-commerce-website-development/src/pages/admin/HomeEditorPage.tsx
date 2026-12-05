@@ -64,17 +64,25 @@ export default function AdminHomeEditorPage() {
 /* Shared settings loader — Branding + Offer Strip both edit site_settings */
 /* ---------------------------------------------------------------------- */
 
+const EDITABLE_SETTINGS = [
+  "logo_url", "site_name", "tagline", "font_family", "announcement_text",
+  "announcement_link", "announcement_active", "announcement2_text",
+  "announcement2_link", "announcement2_active", "instagram_url", "facebook_url", "og_image_url",
+] as const;
+
 function useSettingsForm() {
   const { show } = useToast();
   const { refresh: refreshGlobal } = useSiteSettings();
   const [settings, setSettings] = useState<SiteSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const base = useRef<SiteSettings | null>(null);
+  const busy = useRef(false);
+  const dirty = !!settings && !!base.current && EDITABLE_SETTINGS.some((key) => settings[key] !== base.current![key]);
 
   useEffect(() => {
     fetchSiteSettings()
-      .then(setSettings)
+      .then((data) => { base.current = data; setSettings(data); })
       .catch((err) => show(friendlyError(err), "error"))
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -82,41 +90,39 @@ function useSettingsForm() {
 
   function patch(fields: Partial<SiteSettings>) {
     setSettings((s) => (s ? { ...s, ...fields } : s));
-    setDirty(true);
   }
 
   async function save() {
-    if (!settings) return;
-    const insta = (settings.instagram_url || "").trim();
-    const fb = (settings.facebook_url || "").trim();
-    if ((insta && !/^https?:\/\//i.test(insta)) || (fb && !/^https?:\/\//i.test(fb))) {
-      show("Social link https:// se shuru hona chahiye", "error");
-      return;
+    if (!settings || !base.current || busy.current) return;
+    const previous = base.current;
+    const changed = EDITABLE_SETTINGS.filter((key) => settings[key] !== undefined && settings[key] !== previous[key]);
+    if (!changed.length) return;
+    const values = Object.fromEntries(changed.map((key) => [key, settings[key]])) as Partial<SiteSettings>;
+    for (const key of ["instagram_url", "facebook_url"] as const) {
+      if (!changed.includes(key)) continue;
+      const url = (values[key] || "").trim();
+      if (url && !/^https?:\/\//i.test(url)) {
+        show("Social link https:// se shuru hona chahiye", "error");
+        return;
+      }
+      values[key] = url || null;
     }
+    const expected = Object.fromEntries(changed.map((key) => [key, previous[key]])) as Partial<SiteSettings>;
+    busy.current = true;
     setSaving(true);
     try {
-      await updateSiteSettings({
-        logo_url: settings.logo_url,
-        site_name: settings.site_name,
-        tagline: settings.tagline,
-        font_family: settings.font_family,
-        announcement_text: settings.announcement_text,
-        announcement_link: settings.announcement_link,
-        announcement_active: settings.announcement_active,
-        announcement2_text: settings.announcement2_text,
-        announcement2_link: settings.announcement2_link,
-        announcement2_active: settings.announcement2_active,
-        instagram_url: insta || null,
-        facebook_url: fb || null,
-        // Sent only when the column exists (SQL 0050 run), so saving never breaks before that.
-        ...(settings.og_image_url !== undefined ? { og_image_url: settings.og_image_url || null } : {}),
-      });
-      setDirty(false);
+      const saved = await updateSiteSettings(values, expected);
+      base.current = saved;
+      setSettings((current) => ({
+        ...saved,
+        ...Object.fromEntries(EDITABLE_SETTINGS.filter((key) => current && current[key] !== settings[key]).map((key) => [key, current![key]])),
+      }));
       show("Saved", "success");
       refreshGlobal();
     } catch (err) {
       show(friendlyError(err), "error");
     } finally {
+      busy.current = false;
       setSaving(false);
     }
   }

@@ -52,6 +52,7 @@ export default function OrdersBoardPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [onlyLate, setOnlyLate] = useState(false);
   const [onlyPaid, setOnlyPaid] = useState(false);
+  const [visibleLimits, setVisibleLimits] = useState<Partial<Record<OrderStatus, number>>>({});
   const [shipping, setShipping] = useState<BoardOrder | null>(null);
   const [ship, setShip] = useState<ShippingInput>({ courier_name: "", tracking_number: "", tracking_url: "" });
   const loadedAt = useRef(0);
@@ -203,6 +204,7 @@ export default function OrdersBoardPage() {
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
           {COLUMNS.map((col) => {
             const rows = visible.filter((o) => o.status === col.status);
+            const limit = visibleLimits[col.status] ?? 40;
             return (
               <section key={col.status} className="min-w-0 rounded-2xl bg-stone-200/50 p-3">
                 <div className="mb-3 flex items-baseline gap-2 px-1">
@@ -212,7 +214,7 @@ export default function OrdersBoardPage() {
                 </div>
                 <div className="space-y-2.5">
                   {rows.length === 0 && <p className="px-1 py-6 text-center text-xs text-stone-400">Koi order nahi</p>}
-                  {rows.map((o) => {
+                  {rows.slice(0, limit).map((o) => {
                     const qty = (o.items || []).reduce((s, i) => s + i.quantity, 0);
                     const late = (o.status === "confirmed" || o.status === "processing") && ageDays(o.created_at) >= LATE_DAYS;
                     const busy = busyId === o.id;
@@ -271,6 +273,7 @@ export default function OrdersBoardPage() {
                       </article>
                     );
                   })}
+                  {rows.length > limit && <button type="button" onClick={() => setVisibleLimits((old) => ({ ...old, [col.status]: limit + 40 }))} className="w-full rounded-lg border border-stone-300 bg-white py-2 text-sm font-medium text-rose-900">Show more ({rows.length - limit})</button>}
                 </div>
               </section>
             );

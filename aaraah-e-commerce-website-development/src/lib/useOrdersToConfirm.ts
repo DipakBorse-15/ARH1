@@ -13,10 +13,10 @@ export function useOrdersToConfirm(enabled: boolean, refreshKey: string): number
     let alive = true;
     async function load() {
       if (document.visibilityState !== "visible") return;
-      const { data, error } = await supabase.from("orders").select("payment_status, payment_method").eq("status", "pending").limit(200);
-      if (!alive || error || !data) return;
-      const rows = data as { payment_status: string; payment_method: string }[];
-      setCount(rows.filter((r) => !(r.payment_method === "razorpay" && r.payment_status !== "paid")).length);
+      const { count: total, error } = await supabase.from("orders").select("id", { count: "exact", head: true })
+        .eq("status", "pending").or("payment_method.neq.razorpay,payment_status.eq.paid");
+      if (!alive || error || total == null) return;
+      setCount(total);
     }
     void load();
     const t = setInterval(() => void load(), 60_000);

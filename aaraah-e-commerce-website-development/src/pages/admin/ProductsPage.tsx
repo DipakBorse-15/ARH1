@@ -11,6 +11,7 @@ import {
   updateVariantQuick,
   updateVariantsBulk,
   type VariantGuard,
+  VariantConflictError,
 } from "@/services/products";
 import { fetchAllCollectionsAdmin } from "@/services/collections";
 import { friendlyError } from "@/lib/supabase";
@@ -18,8 +19,8 @@ import { COMMON_MAIN_COLORS, mainColorLabel, normalizeMainColor } from "@/lib/ma
 import type { Collection, ProductVariant, ProductWithVariants } from "@/types";
 
 interface Draft {
-  price: number;
-  stock_quantity: number;
+  price: string;
+  stock_quantity: string;
   collection_id: string | null;
 }
 
@@ -165,9 +166,10 @@ export default function AdminProductsPage() {
   }, [products]);
 
   async function handleVariantSellingPriceCommit(productId: string, variant: ProductVariant, rawValue: string) {
-    const nextSalePrice = Number(rawValue);
-    if (!Number.isFinite(nextSalePrice) || nextSalePrice < 0) {
-      show("Enter a valid selling price.", "error");
+    const raw = rawValue.trim();
+    const nextSalePrice = raw === "" ? variant.price : Number(raw);
+    if ((raw && !/^\d{1,8}(\.\d{1,2})?$/.test(raw)) || !Number.isFinite(nextSalePrice) || nextSalePrice <= 0 || nextSalePrice > variant.price) {
+      show("Selling price must be positive, up to two decimals, and not above MRP.", "error");
       return;
     }
     const currentEffective = variant.sale_price ?? variant.price;
@@ -175,11 +177,12 @@ export default function AdminProductsPage() {
 
     setSavingKey(`variant:${variant.id}`);
     try {
-      await updateVariantQuick(variant.id, { sale_price: nextSalePrice });
-      patchVariant(productId, variant.id, { sale_price: nextSalePrice });
+      const saved = await updateVariantQuick(variant.id, { sale_price: nextSalePrice === variant.price ? null : nextSalePrice }, { price: variant.price, sale_price: variant.sale_price });
+      patchVariant(productId, variant.id, saved);
       show("Selling price updated", "success");
     } catch (err) {
       show(friendlyError(err), "error");
+      if (err instanceof VariantConflictError) { setDrafts({}); await load(); }
     } finally {
       setSavingKey(null);
     }
@@ -219,8 +222,8 @@ export default function AdminProductsPage() {
       for (const { variant } of searchMatches) {
         if (!next[variant.id]) {
           next[variant.id] = {
-            price: variant.sale_price ?? variant.price,
-            stock_quantity: variant.stock_quantity,
+            price: String(variant.sale_price ?? variant.price),
+            stock_quantity: String(variant.stock_quantity),
             collection_id: variant.collection_id,
           };
           changed = true;
@@ -245,14 +248,22 @@ export default function AdminProductsPage() {
     for (const { variant } of searchMatches) {
       const d = drafts[variant.id];
       if (!d) continue;
-      const changedPrice = d.price !== (variant.sale_price ?? variant.price);
-      const changedStock = d.stock_quantity !== variant.stock_quantity;
+      const priceText = d.price.trim() || String(variant.price);
+      const stockText = d.stock_quantity.trim();
+      const selling = Number(priceText);
+      const stock = Number(stockText);
+      if (!/^\d{1,8}(\.\d{1,2})?$/.test(priceText) || selling <= 0 || selling > variant.price || !/^\d{1,6}$/.test(stockText)) {
+        show(`Check price and stock for ${variant.sku}. Selling price must be positive and at most MRP; stock is a whole number.`, "error");
+        return;
+      }
+      const changedPrice = selling !== (variant.sale_price ?? variant.price);
+      const changedStock = stock !== variant.stock_quantity;
       const changedCollection = d.collection_id !== variant.collection_id;
       if (!changedPrice && !changedStock && !changedCollection) continue;
 
       const patch: Edit["patch"] = {};
-      if (changedPrice) patch.sale_price = d.price;
-      if (changedStock) patch.stock_quantity = d.stock_quantity;
+      if (changedPrice) patch.sale_price = selling === variant.price ? null : selling;
+      if (changedStock) patch.stock_quantity = stock;
       if (changedCollection) patch.collection_id = d.collection_id;
       // Guard: refuse the row if stock / price changed in the database after this page was loaded (e.g. a new order).
       const guard: VariantGuard = {};
@@ -287,7 +298,7 @@ export default function AdminProductsPage() {
       if (failed.length - changedMeanwhile > 0) show(`${failed.length - changedMeanwhile} failed to save — check SKUs for conflicts`, "error");
       await load();
       // Keep what you typed for the rows that failed, so you can fix and retry without re-entering.
-      const failedIds = new Set(failed.map((f) => f.id));
+      const failedIds = new Set(failed.filter((f) => !/beech me badal/i.test(f.error)).map((f) => f.id));
       setDrafts((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => failedIds.has(id))));
     } catch (err) {
       show(friendlyError(err), "error");
@@ -301,8 +312,8 @@ export default function AdminProductsPage() {
     const d = drafts[variant.id];
     if (!d) return false;
     return (
-      d.price !== (variant.sale_price ?? variant.price) ||
-      d.stock_quantity !== variant.stock_quantity ||
+      d.price !== String(variant.sale_price ?? variant.price) ||
+      d.stock_quantity !== String(variant.stock_quantity) ||
       d.collection_id !== variant.collection_id
     );
   }).length;
@@ -559,8 +570,9 @@ function SearchResultsTable({
                     <input
                       type="number"
                       min={0}
+                      step="0.01"
                       value={draft.price}
-                      onChange={(e) => onDraftChange(variant.id, { price: Number(e.target.value) })}
+                      onChange={(e) => onDraftChange(variant.id, { price: e.target.value })}
                       className="w-20 rounded-lg border border-stone-300 px-2 py-1 text-xs focus:border-rose-900 focus:outline-none"
                     />
                   </div>
@@ -570,8 +582,9 @@ function SearchResultsTable({
                   <input
                     type="number"
                     min={0}
+                    step="1"
                     value={draft.stock_quantity}
-                    onChange={(e) => onDraftChange(variant.id, { stock_quantity: Number(e.target.value) })}
+                    onChange={(e) => onDraftChange(variant.id, { stock_quantity: e.target.value })}
                     className="w-16 rounded-lg border border-stone-300 px-2 py-1 text-xs focus:border-rose-900 focus:outline-none"
                   />
                 </td>
@@ -691,6 +704,7 @@ function VariantRow({
           <input
             type="number"
             min={0}
+            step="0.01"
             value={priceDraft}
             disabled={saving}
             onChange={(e) => setPriceDraft(e.target.value)}
