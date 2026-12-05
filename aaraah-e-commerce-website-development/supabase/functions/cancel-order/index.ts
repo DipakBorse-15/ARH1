@@ -43,6 +43,7 @@ function jwtAal(authHeader: string): string {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   try {
     const authHeader = req.headers.get("Authorization");
@@ -62,7 +63,8 @@ Deno.serve(async (req) => {
     const orderId = body?.order_id;
     if (!orderId || typeof orderId !== "string") return json({ error: "order_id is required" }, 400);
 
-    const { data: profile } = await admin.from("profiles").select("role").eq("user_id", userId).maybeSingle();
+    const { data: profile, error: profileError } = await admin.from("profiles").select("role").eq("user_id", userId).maybeSingle();
+    if (profileError) return json({ error: "Could not verify your account. Please try again." }, 503);
     // Admin power needs the 2-step code (aal2) ALWAYS. An admin session without the code is treated like a
     // normal customer (own orders only) - same rule as the database (migration 0047).
     const isAdmin = profile?.role === "admin" && jwtAal(authHeader) === "aal2";
@@ -97,6 +99,7 @@ Deno.serve(async (req) => {
       .update({ status: "cancelled" })
       .eq("id", order.id)
       .eq("status", order.status)
+      .eq("payment_status", order.payment_status)
       .in("status", isAdmin ? ADMIN_CANCELLABLE : CUSTOMER_CANCELLABLE)
       .select("id");
     if (updateError) {
@@ -152,6 +155,7 @@ Deno.serve(async (req) => {
       const resendRes = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: { Authorization: `Bearer ${resendApiKey}`, "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(8000),
         body: JSON.stringify({
           from,
           reply_to: "aaraah.in@gmail.com",

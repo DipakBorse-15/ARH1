@@ -69,6 +69,7 @@ const corsHeaders = {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   try {
     const authHeader = req.headers.get("Authorization");
@@ -154,12 +155,15 @@ Deno.serve(async (req) => {
     const wantedDetails = detailsKey({ ...payload, address_line2: payload.address_line2 ?? "" });
     const since = new Date(Date.now() - 2 * 60 * 1000).toISOString();
     // Two independent reads at the same time (saves one round trip).
-    const [{ data: recentOrders }, attemptsRes] = await Promise.all([
+    const [{ data: recentOrders, error: recentError }, attemptsRes] = await Promise.all([
       admin
       .from("orders")
-      .select("id, order_number, total, coupon_code, payment_reference, full_name, mobile, email, address_line1, address_line2, city, state, pincode, items:order_items(variant_id, quantity)")
+      .select("id, order_number, total, coupon_code, payment_reference, razorpay_order_id, full_name, mobile, email, address_line1, address_line2, city, state, pincode, items:order_items(variant_id, quantity)")
       .eq("user_id", userId)
       .eq("status", "pending")
+      .eq("payment_status", "pending")
+      .eq("payment_method", payload.payment_method)
+      .eq("buy_now", buyNow)
       .gte("created_at", since)
       .order("created_at", { ascending: false })
       .limit(5),
@@ -170,12 +174,17 @@ Deno.serve(async (req) => {
         .gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
         .limit(200),
     ]);
+    if (recentError || !Array.isArray(recentOrders)) {
+      console.error("Recent checkout verification unavailable", recentError?.code);
+      return json({ error: "Could not verify your existing orders. Please try again." }, 503);
+    }
     type RecentOrder = {
       id: string;
       order_number: string;
       total: number;
       coupon_code: string | null;
       payment_reference: string | null;
+      razorpay_order_id: string | null;
       full_name: string;
       mobile: string;
       email: string;
@@ -190,6 +199,7 @@ Deno.serve(async (req) => {
       (o) => itemKey(o.items || []) === wantedKey && (o.coupon_code || "") === couponCode
     );
     if (duplicate) {
+      if (!duplicate.razorpay_order_id) return json({ error: "Your payment is being prepared. Please try again shortly." }, 409);
       if (detailsKey(duplicate) === wantedDetails) {
         return json({ order_id: duplicate.id, order_number: duplicate.order_number, total: duplicate.total });
       }
@@ -213,6 +223,7 @@ Deno.serve(async (req) => {
         })
         .eq("id", duplicate.id)
         .eq("status", "pending")
+        .eq("payment_status", "pending")
         .is("payment_reference", null)
         .select("id");
       if (updateError) return json({ error: "Could not update your order. Please try again." }, 500);
@@ -222,11 +233,15 @@ Deno.serve(async (req) => {
       // The order moved on (cancelled / paid) in the meantime: fall through and treat this as a fresh order.
     }
 
-    // ---- Too many attempts? (one small read; if it fails the customer is NOT blocked) ----------------------
+    // ---- Too many attempts? Fail closed if the authoritative read failed. ----------------------
     {
       const hourAgoMs = Date.now() - 60 * 60 * 1000;
       const { data: attempts, error: attemptsError } = attemptsRes;
-      if (!attemptsError && attempts) {
+      if (attemptsError || !Array.isArray(attempts)) {
+        console.error("Checkout rate verification unavailable", attemptsError?.code);
+        return json({ error: "Could not verify order attempts. Please try again." }, 503);
+      }
+      {
         const lastHour = attempts.filter((r: { created_at: string }) => new Date(r.created_at).getTime() >= hourAgoMs).length;
         const unpaidCancelled = attempts.filter(
           (r: { status: string; payment_status: string }) => r.status === "cancelled" && r.payment_status !== "paid"
@@ -244,13 +259,17 @@ Deno.serve(async (req) => {
     // window, then changed the cart) is cancelled first, so its stock is free again and a one-piece saree does not
     // look "sold out" to its own buyer. If that old payment still arrives later, razorpay-payment re-opens it
     // (stock permitting) or refunds it automatically.
-    await admin
+    const { error: abandonError } = await admin
       .from("orders")
       .update({ status: "cancelled", cancel_reason: "abandoned" })
       .eq("user_id", userId)
       .eq("payment_method", "razorpay")
       .eq("status", "pending")
       .eq("payment_status", "pending");
+    if (abandonError) {
+      console.error("Previous checkout cancellation failed", abandonError.code);
+      return json({ error: "Could not prepare your checkout. Please try again." }, 503);
+    }
 
     const variantIds = payload.items.map((i) => i.variant_id);
     const { data: variants, error: variantError } = await admin
@@ -268,7 +287,8 @@ Deno.serve(async (req) => {
     if (categoryIds.length) {
       const { data: cats, error: catError } = await admin.from("categories").select("id, active").in("id", categoryIds);
       if (catError) return json({ error: "Could not verify products" }, 500);
-      for (const c of (cats || []) as { id: string; active: boolean }[]) if (c.active === false) inactiveCategories.add(c.id);
+      const activeCategories = new Set((cats || []).filter((c: { active: boolean }) => c.active === true).map((c: { id: string }) => c.id));
+      for (const id of categoryIds) if (!activeCategories.has(id)) inactiveCategories.add(id);
     }
 
     const orderItems: Record<string, unknown>[] = [];
@@ -282,7 +302,7 @@ Deno.serve(async (req) => {
       const label = `${product?.name ?? variant.sku}${variant.color ? ` (${variant.color})` : ""}`;
       // Sellable only when the colour, its design (parent product) AND its category are switched on.
       // A design with no category at all is still sellable.
-      const parentOff = product?.active === false || (!!product?.category_id && inactiveCategories.has(product.category_id));
+      const parentOff = product?.active !== true || (!!product?.category_id && inactiveCategories.has(product.category_id));
       if (!variant.active || !variant.is_available || parentOff) {
         return json({ error: `${label} is currently unavailable. Please remove it from your cart.` }, 400);
       }
@@ -395,7 +415,17 @@ Deno.serve(async (req) => {
       // Two customers can press "Place order" in the same second and both pass the limit check above.
       // Count again now that this order's use is saved; if a limit is exceeded, drop this order (no stock is reserved yet).
       const cid = couponId;
-      const { data: limits } = await admin.from("coupons").select("usage_limit, per_user_limit").eq("id", cid).maybeSingle();
+      const { data: limits, error: limitsError } = await admin.from("coupons").select("usage_limit, per_user_limit, active").eq("id", cid).maybeSingle();
+      const discardUnreservedOrder = async () => {
+        // This request has not decremented stock yet. Delete, do not cancel: cancelling
+        // would invoke the stock restoration trigger for unreserved items.
+        const { error } = await admin.from("orders").delete().eq("id", order.id).eq("status", "pending").eq("payment_status", "pending");
+        if (error) console.error("Unreserved order cleanup failed", error.code);
+      };
+      if (limitsError || !limits || limits.active !== true) {
+        await discardUnreservedOrder();
+        return json({ error: "Could not verify the coupon. Please try again." }, 503);
+      }
       const countUses = async (onlyThisUser: boolean): Promise<number | null> => {
         let q = admin
           .from("coupon_redemptions")
@@ -404,14 +434,18 @@ Deno.serve(async (req) => {
           .neq("orders.status", "cancelled");
         if (onlyThisUser) q = q.eq("user_id", userId);
         const { count, error: countError } = await q;
-        return countError ? null : count ?? 0;
+        return countError || count == null ? null : count;
       };
       const totalUses = limits?.usage_limit != null ? await countUses(false) : null;
       const userUses = limits?.per_user_limit != null ? await countUses(true) : null;
+      if ((limits.usage_limit != null && totalUses === null) || (limits.per_user_limit != null && userUses === null)) {
+        await discardUnreservedOrder();
+        return json({ error: "Could not verify the coupon usage. Please try again." }, 503);
+      }
       const overTotal = totalUses !== null && limits?.usage_limit != null && totalUses > limits.usage_limit;
       const overUser = userUses !== null && limits?.per_user_limit != null && userUses > limits.per_user_limit;
       if (overTotal || overUser) {
-        await admin.from("orders").delete().eq("id", order.id);
+        await discardUnreservedOrder();
         return json({ error: "This coupon has just been used up. Please place your order again without it." }, 409);
       }
     }
