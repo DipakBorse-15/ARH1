@@ -50,15 +50,19 @@ const TABLES = [
   "coupon_redemptions",
   "reviews",
   "wishlist_items",
+  "cart_items",
+  "payment_refund_intents",
 ];
 
-const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024; // keep the email comfortably below Resend/Gmail limits
+// Conservative combined encoded attachment budget, not a provider maximum.
+const MAX_ENCODED_BYTES = 20 * 1024 * 1024;
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
 
 Deno.serve(async (req) => {
   try {
+    if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
     const expected = Deno.env.get("BACKUP_CRON_KEY");
     if (!expected || !safeEqual(req.headers.get("x-cron-key") ?? "", expected)) return json({ error: "Not allowed" }, 401);
 
@@ -67,36 +71,45 @@ Deno.serve(async (req) => {
     const resendApiKey = Deno.env.get("RESEND_API_KEY");
     if (!resendApiKey) return json({ error: "RESEND_API_KEY is not set" }, 500);
     const from = Deno.env.get("RESEND_FROM") || "AARAAH <onboarding@resend.dev>";
-    const resendUrl = Deno.env.get("RESEND_API_URL") || "https://api.resend.com/emails"; // only changed in tests
+    const resendUrl = "https://api.resend.com/emails";
 
     const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
 
     // 1) Read every table (page by page: the API returns at most 1000 rows per request).
     const data: Record<string, Row[]> = {};
     const problems: string[] = [];
+    const startedAt = new Date().toISOString();
     for (const table of TABLES) {
       try {
         data[table] = await readTable(admin, table);
       } catch (err) {
         data[table] = [];
-        problems.push(`${table}: ${(err as Error).message}`);
+        problems.push(`${table}: read incomplete`);
       }
     }
 
     // 2) Customer logins (email + dates only; Supabase never exposes passwords).
     const authUsers: Row[] = [];
     try {
+      let complete = false;
+      const seen = new Set<string>();
       for (let page = 1; page <= 50; page++) {
         const { data: res, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
         if (error) throw error;
-        const users = res?.users || [];
+        if (!Array.isArray(res?.users)) throw new Error("Missing users");
+        const users = res.users;
+        for (const u of users) {
+          if (!u.id || seen.has(u.id)) throw new Error("Unstable auth pagination");
+          seen.add(u.id);
+        }
         users.forEach((u) =>
           authUsers.push({ id: u.id, email: u.email, created_at: u.created_at, last_sign_in_at: u.last_sign_in_at, email_confirmed_at: u.email_confirmed_at })
         );
-        if (users.length < 1000) break;
+        if (users.length < 1000) { complete = true; break; }
       }
+      if (!complete) throw new Error("Auth pagination limit reached");
     } catch (err) {
-      problems.push(`auth users: ${(err as Error).message}`);
+      problems.push("auth users: read incomplete");
     }
     data["auth_users"] = authUsers;
 
@@ -105,7 +118,7 @@ Deno.serve(async (req) => {
 
     // 4) Build the 3 files.
     const day = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10); // IST date
-    const jsonBytes = new TextEncoder().encode(JSON.stringify({ made_at: new Date().toISOString(), tables: data }));
+    const jsonBytes = new TextEncoder().encode(JSON.stringify({ made_at: new Date().toISOString(), started_at: startedAt, complete: problems.length === 0, consistency: "multi-query-logical-export", problems, tables: data }));
     const gz = await gzip(jsonBytes);
     const ordersCsv = toCsv(
       data["orders"].map((o) => ({
@@ -139,11 +152,22 @@ Deno.serve(async (req) => {
     );
 
     const attachments: { filename: string; content: string }[] = [];
-    let skippedBig = false;
-    if (gz.length <= MAX_ATTACHMENT_BYTES) attachments.push({ filename: `aaraah-backup-${day}.json.gz`, content: toBase64(gz) });
-    else skippedBig = true;
-    attachments.push({ filename: `orders-${day}.csv`, content: toBase64(new TextEncoder().encode("﻿" + ordersCsv)) });
-    attachments.push({ filename: `stock-and-prices-${day}.csv`, content: toBase64(new TextEncoder().encode("﻿" + stockCsv)) });
+    let encodedBytes = 0;
+    const attach = (filename: string, bytes: Uint8Array) => {
+      const size = Math.ceil(bytes.length / 3) * 4;
+      if (encodedBytes + size > MAX_ENCODED_BYTES) {
+        problems.push(filename + ": attachment omitted (size budget exceeded)");
+        return;
+      }
+      attachments.push({ filename, content: toBase64(bytes) });
+      encodedBytes += size;
+    };
+    // Prioritize the recoverable JSON archive, then optional CSVs.
+    attach(`aaraah-backup-${day}.json.gz`, gz);
+    attach(`orders-${day}.csv`, new TextEncoder().encode("\uFEFF" + ordersCsv));
+    attach(`stock-and-prices-${day}.csv`, new TextEncoder().encode("\uFEFF" + stockCsv));
+    const complete = problems.length === 0;
+    const subject = `AARAAH ${complete ? "weekly logical backup" : "INCOMPLETE backup — action needed"} — ${day}`;
 
     // 5) Email it.
     const counts = [...Object.entries(data)]
@@ -151,30 +175,30 @@ Deno.serve(async (req) => {
       .join("");
     const html = `
       <div style="font-family:sans-serif;max-width:520px;margin:0 auto">
-        <h2 style="color:#7a1730">AARAAH weekly backup — ${day}</h2>
+        <h2 style="color:#7a1730">${esc(subject)}</h2>
         <p>Ye aapki site ka is hafte ka backup hai. Is mail ko <b>delete mat kariye</b> (Gmail me star ya label laga dijiye).</p>
         <ul>
-          <li><b>aaraah-backup-${day}.json.gz</b> — poora data. Kuch bigad jaye to Claude ko ye file dijiye, wo data wapas daal dega.</li>
+          <li><b>aaraah-backup-${day}.json.gz</b> — Logical data export. Keep it private and use a verified restore process.</li>
           <li><b>orders-${day}.csv</b> — saare orders (Excel me khulta hai).</li>
           <li><b>stock-and-prices-${day}.csv</b> — har colour/SKU ka price aur stock (Excel me khulta hai).</li>
         </ul>
         <p style="color:#78716c;font-size:13px">Isme product photos ki files aur customers ke passwords nahi hote (photos Supabase Storage me rehti hain).</p>
-        ${skippedBig ? `<p style="color:#b91c1c"><b>Dhyan dein:</b> poora backup email ke liye bahut bada ho gaya, isliye sirf CSV files judi hain. Claude se kahiye ki backup ka tareeka badle.</p>` : ""}
-        ${problems.length ? `<p style="color:#b91c1c"><b>Kuch tables nahi padhe ja sake:</b><br>${problems.map(esc).join("<br>")}</p>` : ""}
+        <p>Not a point-in-time database snapshot. Photo files, password hashes and MFA credentials are not included. Keep this backup private.</p>
+        ${problems.length ? `<p style="color:#b91c1c"><b>Incomplete export:</b><br>${problems.map(esc).join("<br>")}</p>` : ""}
         <table style="font-size:13px;color:#57534e;border-collapse:collapse">${counts}</table>
       </div>`;
 
     const res = await fetch(resendUrl, {
       method: "POST",
       headers: { Authorization: `Bearer ${resendApiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: recipients, subject: `AARAAH weekly backup — ${day}`, html, attachments }),
+      signal: AbortSignal.timeout(20000),
+      body: JSON.stringify({ from, to: recipients, subject, html, attachments }),
     });
     if (!res.ok) {
-      const text = await res.text();
-      console.error("Resend failed", text);
-      return json({ error: "Email could not be sent", detail: text.slice(0, 300) }, 502);
+      console.error("Backup email failed", res.status);
+      return json({ error: "Email could not be sent" }, 502);
     }
-    return json({ sent: true, to: recipients.length, tables: Object.fromEntries(Object.entries(data).map(([t, r]) => [t, r.length])), problems });
+    return json({ sent: true, complete, tables: Object.fromEntries(Object.entries(data).map(([t, r]) => [t, r.length])), problems }, complete ? 200 : 503);
   } catch (err) {
     console.error(err);
     return json({ error: "Unexpected server error" }, 500);
@@ -183,22 +207,24 @@ Deno.serve(async (req) => {
 
 async function readTable(admin: ReturnType<typeof createClient>, table: string): Promise<Row[]> {
   const out: Row[] = [];
-  let ordered = true;
-  for (let from = 0; from < 200000; from += 1000) {
-    let q = admin.from(table).select("*");
-    if (ordered) q = q.order("id", { ascending: true });
-    let { data, error } = await q.range(from, from + 999);
-    if (error && ordered && from === 0) {
-      // a table without an "id" column: read it without ordering
-      ordered = false;
-      ({ data, error } = await admin.from(table).select("*").range(from, from + 999));
+  const key = table === "payment_refund_intents" ? "payment_id" : "id";
+  let after: string | boolean | null = null;
+  for (let page = 0; page < 200; page++) {
+    let q = admin.from(table).select("*").order(key, { ascending: true }).limit(1000);
+    if (after !== null) q = q.gt(key, after);
+    const { data, error } = await q;
+    if (error || !Array.isArray(data)) throw new Error("Table read failed");
+    const rows = data as Row[];
+    if (!rows.length) return out;
+    for (const row of rows) {
+      const next = row[key];
+      if ((typeof next !== "string" && typeof next !== "boolean") || next === after) throw new Error("Invalid pagination key");
+      out.push(row);
+      after = next;
     }
-    if (error) throw new Error(error.message);
-    const rows = (data || []) as Row[];
-    out.push(...rows);
-    if (rows.length < 1000) break;
+    // Do not assume server's row cap is 1000. Fetch until a truly empty page.
   }
-  return out;
+  throw new Error("Table pagination limit reached");
 }
 
 async function gzip(bytes: Uint8Array): Promise<Uint8Array> {
@@ -219,7 +245,7 @@ function toCsv(rows: Row[]): string {
   const cell = (v: unknown) => {
     // A leading = @ (or + / - followed by a non-number) would make Excel run the cell as a formula, so those get a quote in front.
     let s = v == null ? "" : String(v);
-    if (/^(=|@|[+\-][^\d\s.])/.test(s)) s = "'" + s;
+    if (typeof v === "string" && /^[\s\u0000-\u001f]*[=+\-@]/.test(s)) s = "'" + s;
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return [cols.join(","), ...rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\r\n");

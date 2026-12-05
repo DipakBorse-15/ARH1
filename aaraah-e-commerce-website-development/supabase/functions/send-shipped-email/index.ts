@@ -22,7 +22,7 @@ const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
 
-// 2-step login: an admin who has an authenticator app must have entered the code in this session
+// 2-step login: every admin must have entered the code in this session
 // (the token then carries aal2). The token itself is already verified by getUser().
 function jwtAal(authHeader: string): string {
   try {
@@ -33,12 +33,10 @@ function jwtAal(authHeader: string): string {
     return "aal1";
   }
 }
-function needsCode(user: { factors?: Array<{ status?: string }> | null }, authHeader: string): boolean {
-  return (user.factors ?? []).some((f) => f.status === "verified") && jwtAal(authHeader) !== "aal2";
-}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   try {
     const authHeader = req.headers.get("Authorization");
@@ -52,21 +50,29 @@ Deno.serve(async (req) => {
     if (userError || !userData?.user) return json({ error: "Not authenticated" }, 401);
 
     const admin = createClient(supabaseUrl, serviceKey);
-    const { data: profile } = await admin.from("profiles").select("role").eq("user_id", userData.user.id).maybeSingle();
+    const { data: profile, error: profileError } = await admin.from("profiles").select("role").eq("user_id", userData.user.id).maybeSingle();
+    if (profileError) return json({ error: "Could not verify your account" }, 503);
     if (profile?.role !== "admin") return json({ error: "Forbidden" }, 403);
-    if (needsCode(userData.user, authHeader)) return json({ error: "Forbidden" }, 403);
+    if (jwtAal(authHeader) !== "aal2") return json({ error: "Forbidden" }, 403);
 
-    const { order_id, kind } = await req.json();
+    const { order_id, kind } = await req.json().catch(() => ({}));
+    if (kind !== undefined && kind !== "shipped" && kind !== "delivered") return json({ error: "Invalid notification type" }, 400);
     const delivered = kind === "delivered";
-    if (!order_id) return json({ error: "order_id is required" }, 400);
+    if (typeof order_id !== "string" || !order_id) return json({ error: "order_id is required" }, 400);
 
     const { data: order, error: orderError } = await admin
       .from("orders")
       .select("*, items:order_items(*, variant:product_variants(color, product:products(slug)))")
       .eq("id", order_id)
       .single();
-    if (orderError || !order) return json({ error: "Order not found" }, 404);
-    if (order.status === "cancelled") return json({ error: "This order is cancelled" }, 400);
+    if (orderError) return json({ error: "Could not load order" }, 503);
+    if (!order) return json({ error: "Order not found" }, 404);
+    if (delivered ? order.status !== "delivered" : !["shipped", "delivered"].includes(order.status)) {
+      return json({ error: "Order status does not match this notification" }, 409);
+    }
+    if (order.payment_method !== "cod" && order.payment_status !== "paid") {
+      return json({ error: "Payment is not confirmed" }, 409);
+    }
 
     const resendApiKey = Deno.env.get("RESEND_API_KEY");
     if (!resendApiKey) return json({ error: "RESEND_API_KEY is not configured" }, 501);
@@ -108,10 +114,11 @@ Deno.serve(async (req) => {
         </div>`;
       const r = await fetch("https://api.resend.com/emails", {
         method: "POST",
+        signal: AbortSignal.timeout(8000),
         headers: { Authorization: `Bearer ${resendApiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify({ from, reply_to: "aaraah.in@gmail.com", to: [order.email], subject: `Delivered — how was your order ${order.order_number}?`, html: deliveredHtml }),
       });
-      if (!r.ok) return json({ error: `Resend failed: ${await r.text()}` }, 502);
+      if (!r.ok) return json({ error: "Email could not be sent" }, 502);
       return json({ sent: true });
     }
 
@@ -131,10 +138,11 @@ Deno.serve(async (req) => {
 
     const resendRes = await fetch("https://api.resend.com/emails", {
       method: "POST",
+        signal: AbortSignal.timeout(8000),
       headers: { Authorization: `Bearer ${resendApiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({ from, reply_to: "aaraah.in@gmail.com", to: [order.email], subject: `Your order is on the way — ${order.order_number}`, html }),
     });
-    if (!resendRes.ok) return json({ error: `Resend failed: ${await resendRes.text()}` }, 502);
+    if (!resendRes.ok) return json({ error: "Email could not be sent" }, 502);
 
     return json({ sent: true });
   } catch (err) {

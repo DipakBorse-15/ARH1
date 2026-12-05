@@ -26,7 +26,7 @@ const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
 
-// 2-step login: an admin who has an authenticator app must have entered the code in this session
+// 2-step login: every admin must have entered the code in this session
 // (the token then carries aal2). The token itself is already verified by getUser().
 function jwtAal(authHeader: string): string {
   try {
@@ -37,12 +37,10 @@ function jwtAal(authHeader: string): string {
     return "aal1";
   }
 }
-function needsCode(user: { factors?: Array<{ status?: string }> | null }, authHeader: string): boolean {
-  return (user.factors ?? []).some((f) => f.status === "verified") && jwtAal(authHeader) !== "aal2";
-}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   try {
     const authHeader = req.headers.get("Authorization");
@@ -59,23 +57,26 @@ Deno.serve(async (req) => {
 
     // Admin-only: this sends email on anyone's behalf, so the caller must
     // actually be staff, not just any logged-in customer.
-    const { data: profile } = await admin.from("profiles").select("role").eq("user_id", userData.user.id).maybeSingle();
+    const { data: profile, error: profileError } = await admin.from("profiles").select("role").eq("user_id", userData.user.id).maybeSingle();
+    if (profileError) return json({ error: "Could not verify your account" }, 503);
     if (profile?.role !== "admin") return json({ error: "Forbidden" }, 403);
-    if (needsCode(userData.user, authHeader)) return json({ error: "Forbidden" }, 403);
+    if (jwtAal(authHeader) !== "aal2") return json({ error: "Forbidden" }, 403);
 
-    const { order_id } = await req.json();
-    if (!order_id) return json({ error: "order_id is required" }, 400);
+    const { order_id } = await req.json().catch(() => ({}));
+    if (typeof order_id !== "string" || !order_id) return json({ error: "order_id is required" }, 400);
 
     const { data: order, error: orderError } = await admin
       .from("orders")
       .select("*, items:order_items(*)")
       .eq("id", order_id)
       .single();
-    if (orderError || !order) return json({ error: "Order not found" }, 404);
+    if (orderError) return json({ error: "Could not load order" }, 503);
+    if (!order) return json({ error: "Order not found" }, 404);
 
     // Never tell a customer "payment received" for a cancelled order, or for an online (UPI) order not marked paid.
     if (order.status === "cancelled") return json({ error: "This order is cancelled, so no confirmation email was sent." }, 409);
-    if (order.payment_method !== "cod" && order.payment_status !== "paid") {
+    if (!["confirmed", "processing", "shipped", "delivered"].includes(order.status) ||
+        ["failed", "refunded"].includes(order.payment_status) || (order.payment_method !== "cod" && order.payment_status !== "paid")) {
       return json({ error: "Payment is not marked as paid yet, so no confirmation email was sent." }, 409);
     }
 
@@ -108,6 +109,7 @@ Deno.serve(async (req) => {
 
     const resendRes = await fetch("https://api.resend.com/emails", {
       method: "POST",
+        signal: AbortSignal.timeout(8000),
       headers: { Authorization: `Bearer ${resendApiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         from,
@@ -119,8 +121,7 @@ Deno.serve(async (req) => {
     });
 
     if (!resendRes.ok) {
-      const errBody = await resendRes.text();
-      return json({ error: `Resend failed: ${errBody}` }, 502);
+      return json({ error: "Email could not be sent" }, 502);
     }
 
     return json({ sent: true });
