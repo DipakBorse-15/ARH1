@@ -9,7 +9,12 @@ function load(name) {
 }
 test("new password policy and privacy-safe signup outcomes",()=>{
  const a=load("authPolicy");
- assert.equal(a.MIN_NEW_PASSWORD_LENGTH,15);
+ assert.equal(a.MIN_NEW_PASSWORD_LENGTH,8);
+ assert.equal(a.MIN_ADMIN_PASSWORD_LENGTH,15);
+ assert.equal(a.newPasswordError("12345678"),undefined);
+ assert.ok(a.newPasswordError("12345678",true));
+ assert.ok(a.newPasswordError("12345678901234",true));
+ assert.equal(a.newPasswordError("123456789012345",true),undefined);
  assert.ok(a.newPasswordError("short"));
  assert.equal(a.newPasswordError("a-long-unique-passphrase"),undefined);
  assert.ok(a.isPrivateSignupOutcome({code:"user_already_exists"}));

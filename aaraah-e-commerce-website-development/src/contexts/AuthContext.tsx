@@ -165,7 +165,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function updatePassword(newPassword: string) {
-    const policyError = newPasswordError(newPassword);
+    // Do not rely on an old UI profile snapshot to select the password policy.
+    const { data: current, error: userError } = await supabase.auth.getUser();
+    if (userError || !current?.user) return { error: "Please request a new password reset link." };
+    const { data: currentProfile, error: roleError } = await supabase.from("profiles")
+      .select("role").eq("user_id", current.user.id).maybeSingle();
+    if (roleError || !currentProfile || !["admin", "customer"].includes(currentProfile.role)) {
+      return { error: "Could not verify your account type. Please try again." };
+    }
+    const policyError = newPasswordError(newPassword, currentProfile.role === "admin");
     if (policyError) return { error: policyError };
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     return { error: error?.message };
