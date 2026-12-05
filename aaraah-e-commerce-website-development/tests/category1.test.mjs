@@ -1,0 +1,134 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import ts from "typescript";
+
+function load(path, db) {
+  const source = readFileSync(new URL("../src/" + path, import.meta.url), "utf8").replaceAll("import.meta.env", '({VITE_IMG_PROXY:"0"})');
+  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const exports = {};
+  const imports = {
+    "@/lib/supabase": { supabase: db },
+    "@/lib/variantEdit": { LOW_STOCK_BELOW: 5 },
+    "@/lib/imageResize": {}, "@/lib/thumb": {}, "@/lib/slugs": {}, "@/services/ratings": {},
+    "@/lib/mainColor": { mainColorKey: v => (v.color_group || v.color || v.id).toLowerCase(), mainColorLabel: v => v.color_group || v.color || "" },
+  };
+  new Function("exports", "require", code)(exports, key => {
+    if (!(key in imports)) throw new Error("Unexpected import: " + key);
+    return imports[key];
+  });
+  return exports;
+}
+function fakeDB(handler) {
+  const calls = [];
+  return { calls, from(table) {
+    const state = { table, ops: [], filters: {} };
+    const q = { then(ok, bad) { calls.push(structuredClone(state)); return Promise.resolve().then(() => handler(state)).then(ok, bad); } };
+    for (const method of ["select","eq","neq","gt","gte","lt","in","is","ilike","or","order","limit","range","update","insert","delete","maybeSingle","single","not"]) {
+      q[method] = (...args) => {
+        state.ops.push([method, ...args]);
+        if (method === "select") { state.columns = args[0]; state.options = args[1]; }
+        if (["eq","gt","is"].includes(method)) state.filters[method + ":" + args[0]] = args[1];
+        if (method === "update") state.patch = args[0];
+        return q;
+      };
+    }
+    return q;
+  } };
+}
+const valid = { price: 1000, salePrice: 799, stock: 0, colorGroup: "Blue", discountPercent: null, discountAmount: null };
+test("import preserves blank and zero, negative and formatted prices", () => {
+  const {importNumber:n} = load("lib/importNumbers.ts");
+  assert.equal(n("", "stock"), null); assert.equal(n("0","stock"),0);
+  assert.equal(n("₹1,23,456.50"),123456.5); assert.equal(n("-100"),-100); assert.equal(n("20%", "percent"),.2);
+  for (const input of ["garbage","12abc","1,2","1.2.3"]) assert.ok(Number.isNaN(n(input)));
+});
+test("import validates all stock and price values", () => {
+  const {importVariantProblem:check}=load("lib/importNumbers.ts");
+  assert.equal(check(valid),null); assert.equal(check({...valid,stock:null}),null);
+  for (const patch of [{price:0},{price:NaN},{salePrice:1001},{salePrice:0},{stock:-1},{stock:1.5},{stock:1000000},{discountPercent:1.1},{colorGroup:""}]) assert.ok(check({...valid,...patch}));
+});
+test("mobile editor clears discount on price changes, syncs availability", () => {
+  const {checkDraft}=load("lib/variantEdit.ts");
+  const row={price:1000,sale_price:800,stock_quantity:4};
+  assert.deepEqual(checkDraft(row,{mrp:"1000",selling:"",stock:"0"}).patch,{price:1000,sale_price:null,discount_percent:null,discount_amount:null,stock_quantity:0,is_available:false});
+  assert.equal(checkDraft(row,{mrp:"1000",selling:"1001",stock:"4"}).ok,false);
+});
+test("cart rejects missing stock, malformed quantities and item cap", () => {
+  const {assertCartLimit:check}=load("services/cart.ts");
+  for(const args of [[0,1,null],[0,-1,20],[0,1.5,20],[20,1,100],[3,2,4]]) assert.throws(()=>check(...args));
+  assert.doesNotThrow(()=>check(3,1,4));
+});
+test("cart stock read errors propagate; hidden categories are not buyable", async () => {
+  let db=fakeDB(()=>({error:new Error("offline")}));
+  await assert.rejects(load("services/cart.ts",db).fetchVariantStock("v"),/offline/);
+  db=fakeDB(()=>({data:{active:true,is_available:true,stock_quantity:8,product:{active:true,category_id:"c",category:{active:false}}}}));
+  assert.equal(await load("services/cart.ts",db).fetchVariantStock("v"),0);
+});
+test("cart lines remain hidden when parent is unavailable", async () => {
+  const db=fakeDB(()=>({data:[{id:"hidden",variant:{active:true,product:null}},{id:"visible",variant:{active:true,product:{active:true}}}]}));
+  assert.deepEqual((await load("services/cart.ts",db).fetchCart("u")).map(x=>x.id),["visible"]);
+});
+test("catalogue prefers an available colour variant", () => {
+  const {groupByMainColor}=load("services/products.ts");
+  const a={id:"a",color_group:"Red",is_available:false,stock_quantity:0,images:[{}],sort_order:0};
+  const b={id:"b",color_group:"Red",is_available:true,stock_quantity:2,images:[],sort_order:1};
+  assert.equal(groupByMainColor({id:"p"},[a,b])[0].variant.id,"b");
+});
+test("unrelated variant edit cannot overwrite stock and guards version", async () => {
+  const original={id:"v",updated_at:"old",price:1000,sale_price:800,stock_quantity:4,is_available:true,description:"a"};
+  const db=fakeDB(()=>({data:[{...original,description:"b"}]}));
+  await load("services/products.ts",db).updateVariantFromForm(original,{...original,description:"b"});
+  assert.deepEqual(db.calls[0].patch,{description:"b"});
+  assert.equal(db.calls[0].filters["eq:updated_at"],"old");
+});
+test("stale variant save fails and invalid price never writes",async()=>{
+  const db=fakeDB(()=>({data:[]}));
+  const svc=load("services/products.ts",db);
+  await assert.rejects(svc.updateVariantQuick("v",{sale_price:1200},{price:1000}),/exceed/);
+  assert.equal(db.calls.length,0);
+  await assert.rejects(svc.updateVariantQuick("v",{stock_quantity:0},{stock_quantity:4}),svc.VariantConflictError);
+  assert.equal(db.calls[0].patch.is_available,false);
+});
+test("image reorder reports failed database response",async()=>{
+  const db=fakeDB(()=>({error:new Error("failed")}));
+  await assert.rejects(load("services/products.ts",db).reorderVariantImages(["a","b"]),/image order/);
+});
+test("draft publication is scoped and rejects stale drafts",async()=>{
+  const db=fakeDB(()=>({data:null}));
+  const svc=load("services/products.ts",db);
+  await assert.rejects(svc.publishVariantDraft("v","p","sku"),svc.VariantConflictError);
+  assert.equal(db.calls[0].filters["eq:active"],false);
+  assert.equal(db.calls[0].filters["eq:product_id"],"p");
+});
+test("dashboard fails on count errors, rather than showing false zeros",async()=>{
+  const db=fakeDB(q=>q.table==="site_settings"?{data:{}}:{error:new Error("count failed")});
+  await assert.rejects(load("services/admin.ts",db).fetchDashboardStats(),/count failed/);
+});
+test("dashboard sums all paid order pages even with low row cap",async()=>{
+  const db=fakeDB(q=>q.table==="site_settings"?{data:{}}:q.options?.head?{count:4}:q.filters["gt:id"]==="b"?{data:[]}:q.filters["gt:id"]==="a"?{data:[{id:"b",total:200}]}:{data:[{id:"a",total:100}]});
+  assert.equal((await load("services/admin.ts",db).fetchDashboardStats()).totalSales,300);
+});
+test("dashboard attributes sales to payment day",async()=>{
+  const now=new Date().toISOString(),old=new Date(Date.now()-86400000*2).toISOString();
+  const db=fakeDB(q=>q.filters["gt:id"]?{data:[]}:q.columns?.includes("paid_at")?{data:[{id:"a",total:125,created_at:old,paid_at:now,status:"confirmed",payment_status:"paid"}]}:{data:[]});
+  const stats=await load("services/admin.ts",db).fetchDashboardOverview();
+  assert.equal(stats.todaySales,125); assert.equal(stats.todayOrders,0);
+});
+test("order cursor includes timestamp and unique ID",async()=>{
+  const db=fakeDB(()=>({data:[]}));
+  await load("services/adminOrders.ts",db).fetchOrdersPageAdmin({status:"all",search:"",before:{id:"abc",created_at:"2026-01-01T00:00:00Z"}});
+  assert.ok(db.calls[0].ops.some(op=>op[0]==="or"&&op[1].includes("id.lt.abc")));
+});
+test("stale order update rejects zero matching rows",async()=>{
+  const db=fakeDB(()=>({data:[]}));
+  const svc=load("services/orders.ts",db);
+  await assert.rejects(svc.updateOrderStatus("o","confirmed",{status:"pending",payment_status:"paid",updated_at:"old"}),svc.OrderConflictError);
+  assert.equal(db.calls[0].filters["eq:updated_at"],"old");
+});
+test("settings update only changed values and rejects concurrent edit",async()=>{
+  const db=fakeDB(()=>({data:null}));
+  await assert.rejects(load("services/siteSettings.ts",db).updateSiteSettings({tagline:"new"},{tagline:null}),/changed elsewhere/);
+  assert.deepEqual(db.calls[0].patch,{tagline:"new"});
+  assert.equal(db.calls[0].filters["is:tagline"],null);
+});
