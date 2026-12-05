@@ -11,7 +11,7 @@ export async function fetchCategoryCollections(categoryId: string): Promise<Cate
     .from("category_collections")
     .select(SELECT)
     .eq("category_id", categoryId)
-    .order("sort_order");
+    .order("sort_order").order("id");
   if (error || !data) return [];
   return (data as unknown as CategoryCollection[]).filter((r) => r.collection && r.collection.active);
 }
@@ -22,7 +22,7 @@ export async function fetchCategoryCollectionsAdmin(categoryId: string): Promise
     .from("category_collections")
     .select(SELECT)
     .eq("category_id", categoryId)
-    .order("sort_order");
+    .order("sort_order").order("id");
   if (error) throw error;
   return (data || []) as unknown as CategoryCollection[];
 }
@@ -39,8 +39,10 @@ export async function updateCategoryCollectionImages(id: string, patch: { image?
   if (error) throw error;
 }
 
-export async function setCategoryCollectionPosition(id: string, position: number) {
-  const { error } = await supabase.from("category_collections").update({ sort_order: position }).eq("id", id);
+export async function reorderCategoryCollections(categoryId: string, expected: string[], order: string[]) {
+  const { error } = await supabase.rpc("admin_reorder_category_collections", {
+    p_category_id: categoryId, p_expected: expected, p_order: order,
+  });
   if (error) throw error;
 }
 

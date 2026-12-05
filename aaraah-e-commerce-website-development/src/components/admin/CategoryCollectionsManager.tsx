@@ -7,7 +7,7 @@ import {
   addCategoryCollection,
   fetchCategoryCollectionsAdmin,
   removeCategoryCollection,
-  setCategoryCollectionPosition,
+  reorderCategoryCollections,
   updateCategoryCollectionImages,
 } from "@/services/categoryCollections";
 import type { CategoryCollection, Collection } from "@/types";
@@ -48,7 +48,7 @@ export function CategoryCollectionsManager({ categoryId }: { categoryId: string;
     if (!pick) return;
     setBusy("add");
     try {
-      await addCategoryCollection(categoryId, pick, rows.length + 1);
+      await addCategoryCollection(categoryId, pick, rows.reduce((max, r) => Math.max(max, r.sort_order), 0) + 1);
       setPick("");
       await load();
     } catch (err) {
@@ -63,9 +63,7 @@ export function CategoryCollectionsManager({ categoryId }: { categoryId: string;
     setBusy(row.id);
     try {
       await removeCategoryCollection(row.id);
-      // Close the gap so positions stay 1..N.
-      const rest = rows.filter((r) => r.id !== row.id);
-      await Promise.all(rest.map((r, i) => setCategoryCollectionPosition(r.id, i + 1)));
+      // Position gaps are harmless; the next atomic reorder normalizes them.
       await load();
     } catch (err) {
       show(friendlyError(err), "error");
@@ -76,12 +74,12 @@ export function CategoryCollectionsManager({ categoryId }: { categoryId: string;
 
   async function move(index: number, dir: -1 | 1) {
     const target = index + dir;
-    if (target < 0 || target >= rows.length) return;
+    if (busy !== null || target < 0 || target >= rows.length) return;
     const order = rows.map((r) => r.id);
     [order[index], order[target]] = [order[target], order[index]];
     setBusy("move");
     try {
-      await Promise.all(order.map((id, i) => setCategoryCollectionPosition(id, i + 1)));
+      await reorderCategoryCollections(categoryId, rows.map((r) => r.id), order);
       await load();
     } catch (err) {
       show(friendlyError(err), "error");

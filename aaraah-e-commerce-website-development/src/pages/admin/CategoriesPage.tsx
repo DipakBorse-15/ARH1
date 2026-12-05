@@ -90,10 +90,10 @@ export default function AdminCategoriesPage() {
           placeholder="Name"
           required
           value={form.name}
-          onChange={(e) => setForm({ ...form, name: e.target.value, slug: slugify(e.target.value) })}
+          onChange={(e) => setForm((f) => ({ ...f, name: e.target.value, slug: f.id ? f.slug : slugify(e.target.value) }))}
           className={inputClass}
         />
-        <input placeholder="Slug" value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} className={inputClass} />
+        <div><input aria-label="URL slug" placeholder="Slug" value={form.slug} readOnly={!!form.id} onChange={(e) => setForm({ ...form, slug: e.target.value })} className={`${inputClass} w-full`} />{form.id && <p className="mt-1 text-xs text-stone-500">Existing URL is kept when you rename this item.</p>}</div>
         <textarea
           placeholder="Description"
           value={form.description ?? ""}

@@ -4,7 +4,7 @@ import type { Collection } from "@/types";
 export async function fetchCollections(): Promise<Collection[]> {
   // Ordered by the position set in Admin → Collections. If the 0023 SQL has not been run yet
   // (no sort_order column) fall back to A–Z so the storefront never breaks.
-  const ordered = await supabase.from("collections").select("*").eq("active", true).order("sort_order").order("name");
+  const ordered = await supabase.from("collections").select("*").eq("active", true).order("sort_order").order("name").order("id");
   if (!ordered.error) return ordered.data as Collection[];
   const { data, error } = await supabase.from("collections").select("*").eq("active", true).order("name");
   if (error) throw error;
@@ -31,7 +31,7 @@ export async function fetchCollectionBySlug(slug: string): Promise<Collection | 
 
 // --- Admin ---
 export async function fetchAllCollectionsAdmin(): Promise<Collection[]> {
-  const ordered = await supabase.from("collections").select("*").order("sort_order").order("name");
+  const ordered = await supabase.from("collections").select("*").order("sort_order").order("name").order("id");
   if (!ordered.error) return ordered.data as Collection[];
   const { data, error } = await supabase.from("collections").select("*").order("created_at", { ascending: false });
   if (error) throw error;
@@ -39,14 +39,20 @@ export async function fetchAllCollectionsAdmin(): Promise<Collection[]> {
 }
 
 export async function upsertCollection(collection: Partial<Collection>) {
-  const { data, error } = await supabase.from("collections").upsert(collection).select().single();
+  const { id, name, slug, description, image, mobile_image, active, sort_order } = collection;
+  const fields = { name, description, image, mobile_image, active };
+  // Do not overwrite ordering or old slugs from a stale editor snapshot.
+  const query = id
+    ? supabase.from("collections").update(fields).eq("id", id)
+    : supabase.from("collections").insert({ ...fields, slug, sort_order });
+  const { data, error } = await query.select().single();
   if (error) throw error;
   return data as Collection;
 }
 
-/** Change only the position of a collection (a plain UPDATE, so no other column is touched). */
-export async function setCollectionPosition(id: string, position: number) {
-  const { error } = await supabase.from("collections").update({ sort_order: position }).eq("id", id);
+/** All positions change together or none do. Reject a stale list. */
+export async function reorderCollections(expected: string[], order: string[]) {
+  const { error } = await supabase.rpc("admin_reorder_collections", { p_expected: expected, p_order: order });
   if (error) throw error;
 }
 

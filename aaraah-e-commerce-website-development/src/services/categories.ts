@@ -75,7 +75,13 @@ export async function fetchAllCategoriesAdmin(): Promise<Category[]> {
 }
 
 export async function upsertCategory(category: Partial<Category>) {
-  const { data, error } = await supabase.from("categories").upsert(category).select().single();
+  const { id, name, slug, description, image, active } = category;
+  const fields = { name, description, image, active };
+  // Existing public URLs must not change as a side effect of renaming a category.
+  const query = id
+    ? supabase.from("categories").update(fields).eq("id", id)
+    : supabase.from("categories").insert({ ...fields, slug });
+  const { data, error } = await query.select().single();
   if (error) throw error;
   return data as Category;
 }

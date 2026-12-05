@@ -3,7 +3,7 @@ import { resizeImage } from "@/lib/imageResize";
 import { SEO } from "@/components/ui/SEO";
 import { LoadingState } from "@/components/ui/States";
 import { useToast } from "@/contexts/ToastContext";
-import { fetchAllCollectionsAdmin, upsertCollection, deleteCollection, setCollectionPosition, countItemsInCollection } from "@/services/collections";
+import { fetchAllCollectionsAdmin, upsertCollection, deleteCollection, reorderCollections, countItemsInCollection } from "@/services/collections";
 import { supabase, friendlyError } from "@/lib/supabase";
 import type { Collection } from "@/types";
 
@@ -55,16 +55,17 @@ export default function AdminCollectionsPage() {
   // Swap this collection's position with its neighbour (dir -1 = earlier, +1 = later).
   async function move(index: number, dir: -1 | 1) {
     const target = index + dir;
-    if (target < 0 || target >= items.length) return;
+    if (moving || target < 0 || target >= items.length) return;
     // Give everyone a clean 1..N position, then swap the two.
     const order = items.map((c) => c.id);
     [order[index], order[target]] = [order[target], order[index]];
     setMoving(true);
     try {
-      await Promise.all(order.map((id, i) => setCollectionPosition(id, i + 1)));
+      await reorderCollections(items.map((c) => c.id), order);
       await load();
     } catch (err) {
-      show(friendlyError(err, "Could not change the order. Run the 0023 SQL first."), "error");
+      show(friendlyError(err, "Could not change the order. Refresh and try again."), "error");
+      await load();
     } finally {
       setMoving(false);
     }
@@ -114,10 +115,10 @@ export default function AdminCollectionsPage() {
           placeholder="Name"
           required
           value={form.name}
-          onChange={(e) => setForm({ ...form, name: e.target.value, slug: slugify(e.target.value) })}
+          onChange={(e) => setForm((f) => ({ ...f, name: e.target.value, slug: f.id ? f.slug : slugify(e.target.value) }))}
           className={inputClass}
         />
-        <input placeholder="Slug" value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} className={inputClass} />
+        <div><input aria-label="URL slug" placeholder="Slug" value={form.slug} readOnly={!!form.id} onChange={(e) => setForm({ ...form, slug: e.target.value })} className={`${inputClass} w-full`} />{form.id && <p className="mt-1 text-xs text-stone-500">Existing URL is kept when you rename this item.</p>}</div>
         <textarea
           placeholder="Description"
           value={form.description ?? ""}
