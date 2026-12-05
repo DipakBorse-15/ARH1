@@ -12,11 +12,62 @@ CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{}'::
 \ir ../../supabase/migrations/0051_coupon_rebuild_consistency.sql
 ALTER TABLE public.orders ADD COLUMN payment_reference text,
  ADD COLUMN cancel_reason text, ADD COLUMN razorpay_order_id text,
- ADD COLUMN razorpay_payment_id text, ADD COLUMN paid_at timestamptz,
+ ADD COLUMN razorpay_payment_id text, ADD COLUMN paid_at timestamptz, ADD COLUMN shipped_at timestamptz,
  ADD COLUMN buy_now boolean NOT NULL DEFAULT false;
 \ir ../../supabase/migrations/0053_order_stock_safeguards.sql
 \ir ../../supabase/migrations/0054_order_status_guard_rebuild.sql
 \ir ../../supabase/migrations/0057_atomic_checkout_reservation.sql
+create or replace function public.razorpay_mark_paid(p_order_id uuid, p_payment_id text)
+returns text
+language plpgsql
+security definer set search_path = public
+as $
+declare
+  v public.orders%rowtype;
+begin
+  select * into v from public.orders where id = p_order_id for update;
+  if not found then
+    return 'missing';
+  end if;
+
+  if v.payment_status in ('paid', 'refunded') then
+    if v.razorpay_payment_id is not distinct from p_payment_id then
+      return 'already';
+    end if;
+    return 'duplicate_payment';
+  end if;
+
+  if v.status = 'cancelled' then
+    begin
+      update public.orders
+      set status = 'confirmed',
+          payment_status = 'paid',
+          razorpay_payment_id = p_payment_id,
+          paid_at = now(),
+          cancel_reason = null
+      where id = p_order_id;
+    exception when raise_exception then
+      -- "Not enough stock to reopen this order": the whole update is rolled back
+      return 'no_stock';
+    end;
+    return 'reopened';
+  end if;
+
+  update public.orders
+  set status = case when status = 'pending' then 'confirmed' else status end,
+      payment_status = 'paid',
+      razorpay_payment_id = p_payment_id,
+      paid_at = now()
+  where id = p_order_id;
+  return 'paid';
+end;
+$;
+
+revoke all on function public.razorpay_mark_paid(uuid, text) from public, anon, authenticated;
+grant execute on function public.razorpay_mark_paid(uuid, text) to service_role;
+
+
+\ir ../../supabase/migrations/0058_payment_settlement.sql
 INSERT INTO auth.users(id,email) VALUES
  ('10000000-0000-0000-0000-000000000001','one@example.test'),
  ('10000000-0000-0000-0000-000000000002','two@example.test'),

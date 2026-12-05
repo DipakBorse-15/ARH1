@@ -224,7 +224,7 @@ async function settle(admin: Db, order: Row, paymentId: string, paidPaise: numbe
     if (!validRefund(refund, paymentId, paidPaise)) {
       throw new HttpError(503, "Payment received. Refund status is being checked. Please do not pay again.");
     }
-    await recordRefund(admin, refund);
+    if (!await recordRefund(admin, refund)) throw new HttpError(503, "Refund status could not be saved");
     if (refund.status === "failed") {
       background(() => sendMail(adminMail(), `Refund failed — ${order.order_number}`,
         `<p>Check refund ${esc(refund.id)} for order ${esc(order.order_number)} in Razorpay.</p>`, false));

@@ -58,3 +58,5 @@ DO $$ BEGIN
 END $$;
 SQL
 echo "Concurrent same-user checkout passed"
+
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/sql/payment-settlement.sql
