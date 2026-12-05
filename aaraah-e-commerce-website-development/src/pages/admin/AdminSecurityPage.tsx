@@ -133,12 +133,12 @@ export default function AdminSecurityPage() {
 
   async function backupPhotos() {
     if (photoProgress !== null) return;
-    if (!confirm("Saari product photos ek ZIP me download hongi (kuch minute lagenge). Laptop par karo. Chalu karein?")) return;
+    if (!confirm("Current product photos, thumbnails aur site images ek ZIP me download hongi. Laptop par karo. Chalu karein?")) return;
     setError(null);
     setPhotoProgress("Shuru ho raha hai…");
     try {
       const r = await downloadPhotoBackup((d, t) => setPhotoProgress(`${d} / ${t} photos`));
-      show(r.failed ? `ZIP ban gaya. ${r.failed} photo nahi aa payi.` : `ZIP ban gaya (${r.saved} photos)`, r.failed ? "info" : "success");
+      show(r.failed ? `INCOMPLETE ZIP: ${r.failed} image references download nahi hui. Manifest dekho.` : `ZIP ban gaya (${r.saved} photos)`, r.failed ? "info" : "success");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Photo backup nahi ho paya");
     } finally {
@@ -238,8 +238,8 @@ export default function AdminSecurityPage() {
       <div className="mt-4 rounded-2xl border border-stone-200 bg-white p-4">
         <p className="text-sm font-semibold text-stone-800">Photos ka backup</p>
         <p className="mt-1 text-xs text-stone-500">
-          Mahine me ek baar laptop par dabao. Saari product photos SKU ke folder me ek ZIP me aati hain. ZIP ko apne PC / Google Drive me rakho. Ye Supabase se
-          lagbhag 0.25 GB download karta hai (5 GB limit me se), isliye mahine me ek hi baar.
+          Mahine me ek baar laptop par current product photos, thumbnails, banners aur site images ka ZIP download karo. ZIP aur manifest private rakho.
+          Download data size images par depend karta hai. INCOMPLETE ZIP ka matlab kuch images missing hain. Ye poora storage backup nahi hai.
         </p>
         <button
           type="button"

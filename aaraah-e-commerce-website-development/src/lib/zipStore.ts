@@ -24,6 +24,7 @@ export interface ZipEntry {
 }
 
 export function buildZip(entries: ZipEntry[]): Blob {
+  if (entries.length > 65535) throw new Error("ZIP entry limit exceeded");
   const enc = new TextEncoder();
   const now = new Date();
   const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
@@ -37,6 +38,7 @@ export function buildZip(entries: ZipEntry[]): Blob {
     const name = enc.encode(e.name);
     const crc = crc32(e.data);
     const size = e.data.length;
+    if (name.length > 65535 || size > 0xffffffff || offset + 30 + name.length + size > 0xffffffff) throw new Error("ZIP size limit exceeded");
 
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);
@@ -74,6 +76,7 @@ export function buildZip(entries: ZipEntry[]): Blob {
   }
 
   const cdSize = central.reduce((n, r) => n + r.length, 0);
+  if (offset + cdSize + 22 > 0xffffffff) throw new Error("ZIP size limit exceeded");
   const end = new DataView(new ArrayBuffer(22));
   end.setUint32(0, 0x06054b50, true);
   end.setUint16(8, entries.length, true);

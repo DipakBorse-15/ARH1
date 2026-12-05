@@ -1,13 +1,13 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { SEO } from "@/components/ui/SEO";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useAuth } from "@/contexts/AuthContext";
+import { newPasswordError, NEW_PASSWORD_HINT } from "@/lib/authPolicy";
 import { normalizeMobile } from "@/lib/validators";
 
 export default function RegisterPage() {
   const { signUp } = useAuth();
-  const navigate = useNavigate();
 
   const [fullName, setFullName] = useState("");
   const [mobile, setMobile] = useState("");
@@ -20,8 +20,9 @@ export default function RegisterPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters.");
+    const policyError = newPasswordError(password);
+    if (policyError) {
+      setError(policyError);
       return;
     }
     const cleanMobile = normalizeMobile(mobile);
@@ -37,7 +38,7 @@ export default function RegisterPage() {
       return;
     }
     setSuccess(true);
-    setTimeout(() => navigate("/login"), 1800);
+
   }
 
   return (
@@ -46,7 +47,7 @@ export default function RegisterPage() {
       <h1 className="mb-6 text-center font-serif text-3xl font-semibold text-stone-900">Create your account</h1>
       {success ? (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center text-sm text-emerald-800">
-          Account created! Check your email to verify, then sign in.
+          If registration can be completed for this email, check your inbox for a verification link. You can also sign in or reset your password.
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4 rounded-2xl border border-stone-200 p-6">
@@ -86,6 +87,7 @@ export default function RegisterPage() {
           <div>
             <label htmlFor="registerpage-password" className="mb-1 block text-xs font-medium text-stone-600">Password</label>
             <PasswordInput id="registerpage-password" value={password} onChange={setPassword} autoComplete="new-password" />
+            <p className="mt-1 text-xs text-stone-500">{NEW_PASSWORD_HINT}</p>
           </div>
           <button
             type="submit"

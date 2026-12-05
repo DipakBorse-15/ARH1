@@ -4,6 +4,7 @@ import type { Session, User } from "@supabase/supabase-js";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { siteConfig } from "@/config/site";
 import type { Profile } from "@/types";
+import { isPrivateSignupOutcome, newPasswordError } from "@/lib/authPolicy";
 
 interface AuthContextValue {
   user: User | null;
@@ -127,6 +128,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function signUp(email: string, password: string, fullName: string, mobile: string) {
+    const policyError = newPasswordError(password);
+    if (policyError) return { error: policyError };
     // Explicit redirect: don't rely on Supabase's dashboard "Site URL" being
     // correct — build it from where the app is actually running right now.
     const base = siteConfig.basePath === "/" ? "" : siteConfig.basePath.replace(/\/$/, "");
@@ -138,12 +141,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password,
       options: { data: { full_name: fullName, mobile }, emailRedirectTo },
     });
-    if (error) return { error: error.message };
-    // Supabase hides "this email already exists" for privacy: it answers with a user that has no identities.
-    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-      return { error: "An account with this email already exists. Please sign in instead." };
+    if (error) {
+      if (isPrivateSignupOutcome(error)) return {};
+      // Never return a raw account-existence detail in the public form.
+      return { error: /rate|too many|seconds/i.test(error.message) ? "Please wait before trying again." : "Could not complete registration. Please check your details and try again." };
     }
-    if (data.user) {
+    // Preserve Supabase's privacy-safe response. Only update the profile if
+    // signup actually returned an authenticated session for this user.
+    if (data.session && data.user && data.session.user.id === data.user.id) {
       // Works only when a session exists (email confirmation off); otherwise the
       // metadata above + loadProfile() fill the mobile number after first sign-in.
       await supabase.from("profiles").update({ full_name: fullName, mobile }).eq("user_id", data.user.id);
@@ -160,6 +165,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function updatePassword(newPassword: string) {
+    const policyError = newPasswordError(newPassword);
+    if (policyError) return { error: policyError };
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     return { error: error?.message };
   }

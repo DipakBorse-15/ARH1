@@ -4,6 +4,7 @@ import { SEO } from "@/components/ui/SEO";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { LoadingState } from "@/components/ui/States";
 import { useAuth } from "@/contexts/AuthContext";
+import { newPasswordError, NEW_PASSWORD_HINT } from "@/lib/authPolicy";
 import { useToast } from "@/contexts/ToastContext";
 
 /** Opened from the link in the reset email. The link signs the customer in for a moment so a new password can be set. */
@@ -19,8 +20,9 @@ export default function ResetPasswordPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters.");
+    const policyError = newPasswordError(password);
+    if (policyError) {
+      setError(policyError);
       return;
     }
     if (password !== again) {
@@ -59,6 +61,7 @@ export default function ResetPasswordPage() {
           <div>
             <label htmlFor="resetpasswordpage-new-password" className="mb-1 block text-xs font-medium text-stone-600">New password</label>
             <PasswordInput id="resetpasswordpage-new-password" value={password} onChange={setPassword} autoComplete="new-password" />
+            <p className="mt-1 text-xs text-stone-500">{NEW_PASSWORD_HINT}</p>
           </div>
           <div>
             <label htmlFor="resetpasswordpage-type-it-again" className="mb-1 block text-xs font-medium text-stone-600">Type it again</label>
