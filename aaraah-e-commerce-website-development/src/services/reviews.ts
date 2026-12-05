@@ -66,7 +66,7 @@ export async function fetchAllReviewsAdmin(): Promise<(Review & { product?: { na
     .order("created_at", { ascending: false })
     .limit(500);
   if (error) throw error;
-  return (data || []) as (Review & { product?: { name: string; slug: string } | null })[];
+  return (data || []).map((row) => ({ ...row, product: Array.isArray(row.product) ? row.product[0] ?? null : row.product })) as (Review & { product?: { name: string; slug: string } | null })[];
 }
 
 export async function setReviewStatus(id: string, status: "published" | "hidden"): Promise<void> {
