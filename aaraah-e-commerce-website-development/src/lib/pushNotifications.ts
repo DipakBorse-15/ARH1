@@ -29,7 +29,13 @@ export async function getPushState(): Promise<PushState> {
   if (Notification.permission === "denied") return "blocked";
   try {
     const sub = await (await registration()).pushManager.getSubscription();
-    return sub && Notification.permission === "granted" ? "on" : "off";
+    if (!sub || Notification.permission !== "granted") return "off";
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    const userId = sessionData.session?.user.id;
+    if (sessionError || !userId) return "off";
+    const { data, error } = await supabase.from("push_subscriptions").select("endpoint")
+      .eq("endpoint", sub.endpoint).eq("user_id", userId).maybeSingle();
+    return !error && data ? "on" : "off";
   } catch {
     return "off";
   }
@@ -60,6 +66,7 @@ export async function disablePush(): Promise<void> {
   if (!supported()) return;
   const sub = await (await registration()).pushManager.getSubscription();
   if (!sub) return;
-  await supabase.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
+  const { error } = await supabase.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
+  if (error) throw error;
   await sub.unsubscribe();
 }

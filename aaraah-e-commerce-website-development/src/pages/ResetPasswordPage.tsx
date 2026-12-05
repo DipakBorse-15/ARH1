@@ -55,14 +55,14 @@ export default function ResetPasswordPage() {
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4 rounded-2xl border border-stone-200 p-6">
-          {error && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+          {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
           <div>
-            <label className="mb-1 block text-xs font-medium text-stone-600">New password</label>
-            <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" />
+            <label htmlFor="resetpasswordpage-new-password" className="mb-1 block text-xs font-medium text-stone-600">New password</label>
+            <PasswordInput id="resetpasswordpage-new-password" value={password} onChange={setPassword} autoComplete="new-password" />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-stone-600">Type it again</label>
-            <PasswordInput value={again} onChange={setAgain} autoComplete="new-password" />
+            <label htmlFor="resetpasswordpage-type-it-again" className="mb-1 block text-xs font-medium text-stone-600">Type it again</label>
+            <PasswordInput id="resetpasswordpage-type-it-again" value={again} onChange={setAgain} autoComplete="new-password" />
           </div>
           <button
             type="submit"

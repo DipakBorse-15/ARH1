@@ -57,15 +57,33 @@ async function fetchFeedFromOwnServer(): Promise<ProductWithVariants[] | null> {
   }
 }
 
+/** Stable unique-key pagination, including servers with a smaller row cap. */
+async function readPages<T extends { id: string }>(fetchPage: (after: string | null) => PromiseLike<{ data: unknown[] | null; error: unknown }>): Promise<T[]> {
+  const rows: T[] = [];
+  let after: string | null = null;
+  while (true) {
+    const { data, error } = await fetchPage(after);
+    if (error) throw error;
+    if (!data?.length) return rows;
+    const page = data as T[];
+    const next = page[page.length - 1].id;
+    if (!next || next === after) throw new Error("Could not paginate products.");
+    rows.push(...page);
+    after = next;
+  }
+}
+
 async function loadCardFeed(): Promise<ProductWithVariants[]> {
   if (feedCache && Date.now() - feedCache.at < FEED_TTL_MS) return feedCache.data;
   if (!feedInflight) {
     feedInflight = (async () => {
       let data = await fetchFeedFromOwnServer();
       if (!data) {
-        const { data: rows, error } = await supabase.from("products").select(CARD_LITE_SELECT).eq("active", true);
-        if (error) throw error;
-        data = (rows || []) as unknown as ProductWithVariants[];
+        data = await readPages<ProductWithVariants>((after) => {
+          let query = supabase.from("products").select(CARD_LITE_SELECT).eq("active", true).order("id").limit(500);
+          if (after) query = query.gt("id", after);
+          return query;
+        });
       }
       feedCache = { at: Date.now(), data };
       return data;
@@ -117,11 +135,12 @@ export interface ProductFilterResult {
 }
 
 
-/** The colour that stands for a card: one with photos first, then the original (lowest sort order, oldest). */
+/** Prefer an available variant within the filtered Main Color group, then photos and original order. */
 function pickRepresentative(list: ProductVariant[]): ProductVariant {
   const noImg = (v: ProductVariant) => (v.images && v.images.length > 0 ? 0 : 1);
   const time = (v: ProductVariant) => new Date(v.created_at).getTime() || 0;
-  return list.slice().sort((a, b) => noImg(a) - noImg(b) || (a.sort_order ?? 0) - (b.sort_order ?? 0) || time(a) - time(b))[0];
+  const unavailable = (v: ProductVariant) => v.is_available && v.stock_quantity > 0 ? 0 : 1;
+  return list.slice().sort((a, b) => unavailable(a) - unavailable(b) || noImg(a) - noImg(b) || (a.sort_order ?? 0) - (b.sort_order ?? 0) || time(a) - time(b))[0];
 }
 
 /**
@@ -212,13 +231,15 @@ export async function fetchProducts(filters: ProductFilters = {}): Promise<Produ
   // Search keeps asking the database (it also looks inside descriptions), with the same lean fields.
   let categoryId: string | null = null;
   if (categorySlug) {
-    const { data: cat } = await supabase.from("categories").select("id").eq("slug", categorySlug).maybeSingle();
+    const { data: cat, error } = await supabase.from("categories").select("id").eq("slug", categorySlug).eq("active", true).maybeSingle();
+    if (error) throw error;
     if (!cat) return empty;
     categoryId = cat.id;
   }
   let collectionId: string | null = null;
   if (collectionSlug) {
-    const { data: col } = await supabase.from("collections").select("id").eq("slug", collectionSlug).maybeSingle();
+    const { data: col, error } = await supabase.from("collections").select("id").eq("slug", collectionSlug).eq("active", true).maybeSingle();
+    if (error) throw error;
     if (!col) return empty;
     collectionId = col.id;
   }
@@ -228,15 +249,35 @@ export async function fetchProducts(filters: ProductFilters = {}): Promise<Produ
 
   let parents: ProductWithVariants[];
   if (safeSearch) {
-    const { data, error } = await supabase
-      .from("products")
-      .select(CARD_LITE_SELECT)
-      .eq("active", true)
-      .or(`name.ilike.%${safeSearch}%,brand.ilike.%${safeSearch}%,description.ilike.%${safeSearch}%`)
-      .order("created_at", { ascending: false })
-      .limit(1000);
-    if (error) throw error;
-    parents = (data || []) as unknown as ProductWithVariants[];
+    const [direct, keywordRows] = await Promise.all([
+      readPages<ProductWithVariants>((after) => {
+        let query = supabase.from("products").select(CARD_LITE_SELECT).eq("active", true)
+          .or(`name.ilike.%${safeSearch}%,brand.ilike.%${safeSearch}%,description.ilike.%${safeSearch}%`)
+          .order("id").limit(500);
+        if (categoryId) query = query.eq("category_id", categoryId);
+        if (after) query = query.gt("id", after);
+        return query;
+      }),
+      readPages<{ id: string; product_id: string }>((after) => {
+        let query = supabase.from("product_variants").select("id,product_id").eq("active", true)
+          .ilike("search_keywords", `%${safeSearch}%`).order("id").limit(500);
+        if (after) query = query.gt("id", after);
+        return query;
+      }),
+    ]);
+    const byId = new Map(direct.map((p) => [p.id, p]));
+    const keywordParents = [...new Set(keywordRows.map((r) => r.product_id))].filter((id) => !byId.has(id));
+    for (let i = 0; i < keywordParents.length; i += 50) {
+      const ids = keywordParents.slice(i, i + 50);
+      const matches = await readPages<ProductWithVariants>((after) => {
+        let query = supabase.from("products").select(CARD_LITE_SELECT).eq("active", true).in("id", ids).order("id").limit(500);
+        if (categoryId) query = query.eq("category_id", categoryId);
+        if (after) query = query.gt("id", after);
+        return query;
+      });
+      matches.forEach((p) => byId.set(p.id, p));
+    }
+    parents = [...byId.values()];
   } else {
     parents = (await loadCardFeed()).slice().sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
   }
@@ -600,6 +641,17 @@ export async function updateVariantQuick(
   // (quick-edit here, or the full product form) must keep is_available in
   // sync, since the storefront's "Out of stock" badge reads is_available.
   const fullPatch: Partial<ProductVariant> = { ...patch };
+  const validMoney = (value: number) => Number.isFinite(value) && value > 0 && value < 100_000_000 && Math.abs(value * 100 - Math.round(value * 100)) < 0.000001;
+  if (patch.price !== undefined && !validMoney(patch.price)) throw new Error("Enter a valid positive MRP (up to two decimals).");
+  if (patch.sale_price !== undefined && patch.sale_price !== null && !validMoney(patch.sale_price)) throw new Error("Enter a valid positive selling price (up to two decimals).");
+  const mrp = patch.price ?? guard?.price;
+  const sale = patch.sale_price !== undefined ? patch.sale_price : guard?.sale_price;
+  if (sale != null && mrp !== undefined && sale > mrp) throw new Error("Selling price cannot exceed MRP.");
+  if (patch.stock_quantity !== undefined && (!Number.isInteger(patch.stock_quantity) || patch.stock_quantity < 0 || patch.stock_quantity > 999999)) throw new Error("Stock must be a whole number from 0 to 999999.");
+  if (patch.price !== undefined || patch.sale_price !== undefined) {
+    if (!("discount_percent" in patch)) fullPatch.discount_percent = null;
+    if (!("discount_amount" in patch)) fullPatch.discount_amount = null;
+  }
   if (patch.stock_quantity !== undefined) {
     fullPatch.is_available = patch.stock_quantity > 0;
   }
@@ -630,12 +682,13 @@ export async function updateVariantFromForm(original: ProductVariant, edited: Pr
     if (skip.has(key as string)) continue;
     if (JSON.stringify(edited[key] ?? null) !== JSON.stringify(original[key] ?? null)) patch[key] = edited[key];
   }
-  patch.active = true;
-  patch.is_available = edited.stock_quantity > 0;
   const guard: VariantGuard = {};
-  if ("price" in patch) guard.price = original.price;
-  if ("sale_price" in patch) guard.sale_price = original.sale_price ?? null;
+  if ("price" in patch || "sale_price" in patch) {
+    guard.price = original.price;
+    guard.sale_price = original.sale_price ?? null;
+  }
   if ("stock_quantity" in patch) guard.stock_quantity = original.stock_quantity;
+  if (!Object.keys(patch).length) return original;
   return updateVariantQuick(original.id, patch as Partial<ProductVariant> as never, Object.keys(guard).length ? guard : undefined);
 }
 
@@ -694,7 +747,11 @@ export async function deleteVariantImage(id: string) {
  * default, product card thumbnail) shows first. */
 export async function reorderVariantImages(orderedImageIds: string[]): Promise<void> {
   const results = await Promise.allSettled(
-    orderedImageIds.map((id, index) => supabase.from("product_images").update({ sort_order: index }).eq("id", id))
+    orderedImageIds.map(async (id, index) => {
+      const { data, error } = await supabase.from("product_images").update({ sort_order: index }).eq("id", id).select("id").maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("Image not found");
+    })
   );
   const failed = results.find((r) => r.status === "rejected");
   if (failed) throw new Error("Could not save the new image order");

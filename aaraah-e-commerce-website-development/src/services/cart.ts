@@ -15,9 +15,9 @@ const CART_SELECT = `
  * its design (parent product) is active and its category is not switched off (no category = fine).
  * Lines that fail it are not shown; they stay saved and come back if the item is switched on again.
  */
-function isBuyableLine(item: CartItem): boolean {
+function isBuyableVariant(variant: CartItem["variant"]): boolean {
   type Parent = { active?: boolean; category_id?: string | null; category?: { active?: boolean } | null };
-  const v = item.variant as (CartItem["variant"] & { product?: Parent | null }) | undefined;
+  const v = variant as (CartItem["variant"] & { product?: Parent | null }) | undefined;
   if (!v || v.active === false) return false;
   const parent = v.product;
   // The shop's read rules hide switched-off designs / categories from customers, so a missing parent,
@@ -30,7 +30,7 @@ function isBuyableLine(item: CartItem): boolean {
 export async function fetchCart(userId: string): Promise<CartItem[]> {
   const { data, error } = await supabase.from("cart_items").select(CART_SELECT).eq("user_id", userId).order("created_at");
   if (error) throw error;
-  return ((data || []) as CartItem[]).filter(isBuyableLine);
+  return ((data || []) as CartItem[]).filter((item) => isBuyableVariant(item.variant));
 }
 
 /** Most pieces of one item a customer can order at once (the order function enforces the same). */
@@ -41,7 +41,8 @@ export class CartLimitError extends Error {}
 
 /** Throws a readable CartLimitError when `inCart + quantity` is more than the stock / per-item cap allows. */
 export function assertCartLimit(inCart: number, quantity: number, stock: number | null | undefined): void {
-  const limit = Math.min(MAX_PER_ITEM, Number(stock ?? MAX_PER_ITEM));
+  if (!Number.isInteger(quantity) || quantity <= 0) throw new CartLimitError("Choose a valid quantity.");
+  const limit = Math.min(MAX_PER_ITEM, Number(stock ?? 0));
   if (inCart + quantity > limit) {
     throw new CartLimitError(
       limit <= 0
@@ -54,8 +55,10 @@ export function assertCartLimit(inCart: number, quantity: number, stock: number 
 }
 
 export async function fetchVariantStock(variantId: string): Promise<number | null> {
-  const { data } = await supabase.from("product_variants").select("stock_quantity").eq("id", variantId).maybeSingle();
-  return data ? Number(data.stock_quantity) : null;
+  const { data, error } = await supabase.from("product_variants").select("id,active,is_available,stock_quantity,product:products(active,category_id,category:categories(active))").eq("id", variantId).maybeSingle();
+  if (error) throw error;
+  const variant = data as unknown as CartItem["variant"];
+  return variant && variant.is_available && isBuyableVariant(variant) ? Number(variant.stock_quantity) : 0;
 }
 
 /** Variants (with images + product) for the guest cart, by id. Missing ones are simply not returned. */
@@ -63,24 +66,25 @@ export async function fetchVariantsForCart(ids: string[]): Promise<NonNullable<C
   if (!ids.length) return [];
   const { data, error } = await supabase
     .from("product_variants")
-    .select("*, images:product_images(*), product:products(*)")
+    .select("*, images:product_images(*), product:products(*, category:categories(active))")
     .in("id", ids)
     .eq("active", true);
   if (error) throw error;
-  return ((data || []) as NonNullable<CartItem["variant"]>[]).map((v) => ({
+  return ((data || []) as NonNullable<CartItem["variant"]>[]).filter(isBuyableVariant).map((v) => ({
     ...v,
     images: (v.images || []).slice().sort((a, b) => a.sort_order - b.sort_order),
   }));
 }
 
 export async function addToCart(userId: string, variantId: string, quantity: number): Promise<void> {
-  const { data: existing } = await supabase
+  const { data: existing, error: existingError } = await supabase
     .from("cart_items")
     .select("id, quantity")
     .eq("user_id", userId)
     .eq("variant_id", variantId)
     .maybeSingle();
 
+  if (existingError) throw existingError;
   assertCartLimit(existing?.quantity ?? 0, quantity, await fetchVariantStock(variantId));
 
   if (existing) {

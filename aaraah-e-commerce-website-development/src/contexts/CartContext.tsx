@@ -31,6 +31,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [loading, setLoading] = useState(false);
   const mergingFor = useRef<string | null>(null);
+  const currentUserId = useRef(user?.id ?? null);
+  currentUserId.current = user?.id ?? null;
+  const lastMergeFor = useRef<string | null>(null);
 
   /** Builds the visitor's cart (kept in this browser) from the saved lines. */
   const loadGuestCart = useCallback(async () => {
@@ -44,7 +47,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       const variants = await cartService.fetchVariantsForCart(lines.map((l) => l.variant_id));
       const byId = new Map(variants.map((v) => [v.id, v]));
       const live = lines.filter((l) => byId.has(l.variant_id));
-      if (live.length !== lines.length) writeGuestCart(live); // drop items that no longer exist
+      // Hide unavailable items, without deleting the browser cart.
+      if (currentUserId.current) return;
       setItems(
         live.map((l) => ({
           id: `${GUEST_PREFIX}${l.variant_id}`,
@@ -71,7 +75,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     try {
       const data = await cartService.fetchCart(user.id);
-      setItems(data);
+      if (currentUserId.current === user.id) setItems(data);
     } catch (err) {
       show(friendlyError(err, "Could not load your cart."), "error");
     } finally {
@@ -79,25 +83,39 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   }, [user, show, loadGuestCart]);
 
-  // When a visitor signs in, whatever they had put in the browser cart moves into their account cart.
+  // Remove only the quantities that were successfully copied to the signed-in cart.
   useEffect(() => {
-    if (!user || !isSupabaseConfigured) return;
+    if (!user) {
+      lastMergeFor.current = null;
+      return;
+    }
+    if (!isSupabaseConfigured || mergingFor.current || lastMergeFor.current === user.id) return;
     const lines = readGuestCart();
-    if (!lines.length || mergingFor.current === user.id) return;
+    if (!lines.length) return;
     mergingFor.current = user.id;
-    (async () => {
-      for (const l of lines) {
-        try {
-          await cartService.addToCart(user.id, l.variant_id, l.quantity);
-        } catch {
-          /* out of stock / over the limit: skip that line, keep the rest */
+    lastMergeFor.current = user.id;
+    void (async () => {
+      let failed = 0;
+      try {
+        for (const line of lines) {
+          if (currentUserId.current !== user.id) break;
+          try {
+            await cartService.addToCart(user.id, line.variant_id, line.quantity);
+            writeGuestCart(readGuestCart().map((l) => l.variant_id === line.variant_id
+              ? { ...l, quantity: l.quantity - line.quantity } : l).filter((l) => l.quantity > 0));
+          } catch {
+            failed++;
+          }
         }
+        if (currentUserId.current === user.id) {
+          if (failed) show("Some items could not be moved to your account. They are still saved in this browser's guest cart.", "info");
+          await refresh();
+        }
+      } finally {
+        mergingFor.current = null;
       }
-      writeGuestCart([]);
-      mergingFor.current = null;
-      await refresh();
     })();
-  }, [user, refresh]);
+  }, [user, refresh, show]);
 
   useEffect(() => {
     refresh();
@@ -196,14 +214,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [refresh, show, saveQuantity]
   );
 
-  const itemCount = useMemo(() => items.reduce((sum, i) => sum + i.quantity, 0), [items]);
+  const visibleItems = useMemo(() => items.filter((i) => user ? i.user_id === user.id : isGuestItem(i)), [items, user]);
+  const itemCount = useMemo(() => visibleItems.reduce((sum, i) => sum + i.quantity, 0), [visibleItems]);
   const subtotal = useMemo(
-    () => items.reduce((sum, i) => sum + (i.variant ? effectivePrice(i.variant) * i.quantity : 0), 0),
-    [items]
+    () => visibleItems.reduce((sum, i) => sum + (i.variant ? effectivePrice(i.variant) * i.quantity : 0), 0),
+    [visibleItems]
   );
 
   return (
-    <CartContext.Provider value={{ items, loading, itemCount, subtotal, addItem, increment, decrement, removeItem, refresh }}>
+    <CartContext.Provider value={{ items: visibleItems, loading, itemCount, subtotal, addItem, increment, decrement, removeItem, refresh }}>
       {children}
     </CartContext.Provider>
   );

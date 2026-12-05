@@ -108,15 +108,27 @@ export default function AdminSecurityPage() {
   }
 
   async function remove(factorId: string) {
-    if (!confirm("2-step login band karna hai? Iske baad sirf password se login hoga.")) return;
+    if (busy) return;
+    if (!confirm("Is authenticator ko remove karna hai? Kam se kam ek verified authenticator rehna zaroori hai.")) return;
     setBusy(true);
     setError(null);
-    const { error: rmError } = await supabase.auth.mfa.unenroll({ factorId });
-    if (rmError) setError(rmError.message);
-    else show("2-step login band kar diya", "success");
-    await load();
-    await refreshMfa();
-    setBusy(false);
+    try {
+      const { data, error: listError } = await supabase.auth.mfa.listFactors();
+      if (listError) throw listError;
+      const verified = data?.totp ?? [];
+      if (verified.length <= 1 || !verified.some((f) => f.id === factorId)) {
+        throw new Error("Aakhri authenticator remove nahi kar sakte. Admin ke liye 2-step login zaroori hai.");
+      }
+      const { error: rmError } = await supabase.auth.mfa.unenroll({ factorId });
+      if (rmError) throw rmError;
+      await load();
+      await refreshMfa();
+      show("Authenticator remove ho gaya", "success");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Authenticator remove nahi ho paya.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function backupPhotos() {
@@ -212,11 +224,12 @@ export default function AdminSecurityPage() {
               </div>
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || factors.length <= 1}
+                title={factors.length <= 1 ? "At least one authenticator must remain" : "Remove authenticator"}
                 onClick={() => remove(f.id)}
                 className="shrink-0 rounded-full border border-rose-900 px-3 py-1.5 text-xs font-semibold text-rose-900 disabled:opacity-50"
               >
-                Band karo
+                Remove
               </button>
             </div>
           ))}

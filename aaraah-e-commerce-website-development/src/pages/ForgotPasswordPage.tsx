@@ -34,10 +34,10 @@ export default function ForgotPasswordPage() {
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4 rounded-2xl border border-stone-200 p-6">
-          {error && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+          {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
           <div>
-            <label className="mb-1 block text-xs font-medium text-stone-600">Email</label>
-            <input
+            <label htmlFor="forgotpasswordpage-email" className="mb-1 block text-xs font-medium text-stone-600">Email</label>
+            <input id="forgotpasswordpage-email"
               type="email"
               required
               autoComplete="email"

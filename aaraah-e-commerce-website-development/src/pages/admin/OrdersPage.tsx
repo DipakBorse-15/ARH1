@@ -222,8 +222,7 @@ export default function AdminOrdersPage() {
           <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
             <h2 className="text-base font-semibold text-stone-900">Delete order {deleting.order_number}?</h2>
             <p className="mt-2 text-sm text-stone-600">
-              This permanently removes the order and it will no longer count in the dashboard. Stock of orders that are not
-              cancelled or delivered is added back.
+              This permanently removes the order and it will no longer count in the dashboard. Stock is returned only for orders still holding inventory: pending, confirmed or processing. Cancelled, shipped and delivered orders do not return stock.
             </p>
             <label className="mt-4 block text-xs font-medium text-stone-500">
               Enter the code: last 4 characters of the order number

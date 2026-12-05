@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { importNumber as num, importVariantProblem } from "@/lib/importNumbers";
 import * as XLSX from "xlsx";
 import { supabase, friendlyError } from "@/lib/supabase";
 import { useToast } from "@/contexts/ToastContext";
@@ -60,12 +61,6 @@ const COLOR_HEX: Record<string, string> = {
 
 function hexFor(color: string): string {
   return COLOR_HEX[color.trim().toLowerCase()] || "#999999";
-}
-
-function num(v: string | undefined): number | null {
-  if (v == null || String(v).trim() === "") return null;
-  const n = Number(String(v).replace(/[^0-9.]/g, ""));
-  return Number.isFinite(n) ? n : null;
 }
 
 /** header text -> its column indices, in sheet order (handles repeated headers). */
@@ -153,9 +148,9 @@ function parseWorkbook(wb: XLSX.WorkBook): ParsedProduct[] {
         bullets,
         price: mrp,
         salePrice: sellingPrice,
-        discountPercent: num(firstValue(arr, colIndex, "Discount %")),
+        discountPercent: num(firstValue(arr, colIndex, "Discount %"), "percent"),
         discountAmount: num(firstValue(arr, colIndex, "Discount Amount")),
-        stock: num(firstValue(arr, colIndex, "Stock")),
+        stock: num(firstValue(arr, colIndex, "Stock"), "stock"),
         workType: firstValue(arr, colIndex, "Work Type"),
         workPattern: firstValue(arr, colIndex, "Work Pattern"),
         bestFor: firstValue(arr, colIndex, "Best For"),
@@ -250,6 +245,8 @@ export default function ImportPage() {
   const [parsed, setParsed] = useState<ParsedProduct[]>([]);
   const [fileName, setFileName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
+  const operation = useRef(false);
   const [log, setLog] = useState<string[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
 
@@ -266,9 +263,13 @@ export default function ImportPage() {
 
   async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file) return;
-    setFileName(file.name);
+    if (!file || operation.current) return;
+    operation.current = true;
+    setReading(true);
+    setParsed([]);
+    setFileName("");
     setLog([]);
+    e.target.value = "";
     try {
       const buf = await file.arrayBuffer();
       const wb = XLSX.read(buf, { type: "array" });
@@ -277,29 +278,41 @@ export default function ImportPage() {
         show("No SKUs found — check the sheet matches the AARAAH template.", "error");
       }
       setParsed(products);
+      if (products.length) setFileName(file.name);
     } catch (err) {
+      setParsed([]);
       show(friendlyError(err, "Could not read this file."), "error");
+    } finally {
+      operation.current = false;
+      setReading(false);
     }
   }
 
   async function handleImport() {
-    if (parsed.length === 0) return;
+    if (parsed.length === 0 || operation.current) return;
+    operation.current = true;
     setBusy(true);
     setLog([]);
     let newPhotos = 0;
+    let hadProblems = false;
+    const skuCounts = new Map<string, number>();
+    for (const p of parsed) for (const v of p.variants) skuCounts.set(v.sku, (skuCounts.get(v.sku) ?? 0) + 1);
 
+    try {
     for (const p of parsed) {
       try {
         const categoryId = matchCategory(p.productType, categories)?.id ?? null;
 
-        // A colour without a real MRP (empty / 0) is never imported: it could be ordered for free.
-        // A colour without a Main Color is never imported either (customers could not filter it).
-        const goodVariants = p.variants.filter((v) => v.price > 0 && v.colorGroup);
-        for (const v of p.variants) {
-          if (!(v.price > 0)) addLog(`⚠️ ${v.sku}: MRP khali ya 0 hai, ye colour skip hua`);
-          else if (!v.colorGroup) addLog(`⚠️ ${v.sku}: Main Color khali hai, ye colour skip hua`);
-        }
-        if (goodVariants.length === 0) throw new Error("Kisi colour me MRP ya Main Color nahi hai, ye product skip hua.");
+        const goodVariants = p.variants.filter((v) => {
+          const problem = importVariantProblem(v) || ((skuCounts.get(v.sku) ?? 0) > 1 ? "Excel me SKU duplicate hai" : null);
+          if (problem) {
+            hadProblems = true;
+            addLog(`⚠️ ${v.sku}: ${problem}, ye colour skip hua`);
+          }
+          return !problem;
+        });
+        if (!goodVariants.length) throw new Error("Koi valid colour nahi hai, ye product skip hua.");
+        if (!categoryId) throw new Error("Product Type kisi category se match nahi hua. Ye product skip hua.");
 
         const { data: existing, error: findErr } = await supabase
           .from("products")
@@ -308,6 +321,20 @@ export default function ImportPage() {
           .maybeSingle();
         if (findErr) throw findErr;
 
+        // Check SKU ownership before creating the parent.
+        const candidates: { v: ParsedVariant; priorVariant: { id: string; product_id: string } | null }[] = [];
+        for (const v of goodVariants) {
+          const { data: priorVariant, error: priorError } = await supabase
+            .from("product_variants").select("id, product_id").eq("sku", v.sku).maybeSingle();
+          if (priorError) throw priorError;
+          if (priorVariant && priorVariant.product_id !== existing?.id) {
+            hadProblems = true;
+            addLog(`⚠️ ${v.sku}: SKU doosre parent ka hai, import nahi kiya.`);
+            continue;
+          }
+          candidates.push({ v, priorVariant });
+        }
+        if (!candidates.length) throw new Error("Koi matching SKU nahi hai, ye product skip hua.");
         let productId: string;
         if (existing) {
           productId = existing.id;
@@ -334,29 +361,18 @@ export default function ImportPage() {
           productId = created.id;
         }
 
-        const { count } = await supabase
+        const { count, error: countError } = await supabase
           .from("product_variants")
           .select("id", { count: "exact", head: true })
           .eq("product_id", productId);
+        if (countError) throw countError;
         const offset = count ?? 0;
 
         let added = 0;
         let updated = 0;
 
-        for (const [i, v] of goodVariants.entries()) {
-          const { data: priorVariant } = await supabase
-            .from("product_variants")
-            .select("id")
-            .eq("sku", v.sku)
-            .maybeSingle();
-
-          const { data: variant, error: vErr } = await supabase
-            .from("product_variants")
-            .upsert(
-              {
-                ...(priorVariant ? { id: priorVariant.id } : {}),
-                product_id: productId,
-                sku: v.sku,
+        for (const [i, { v, priorVariant }] of candidates.entries()) {
+          const patch = {
                 color: v.color,
                 color_hex: hexFor(v.color),
                 color_group: v.colorGroup,
@@ -381,11 +397,11 @@ export default function ImportPage() {
                 fabric_type: v.fabricType,
                 search_keywords: v.searchKeywords,
                 sort_order: priorVariant ? i : offset + i,
-              },
-              { onConflict: "sku" }
-            )
-            .select()
-            .single();
+          };
+          const { data: variant, error: vErr } = await (priorVariant
+            ? supabase.from("product_variants").update(patch).eq("id", priorVariant.id).eq("product_id", productId).eq("sku", v.sku)
+            : supabase.from("product_variants").insert({ ...patch, product_id: productId, sku: v.sku }))
+            .select().single();
           if (vErr) throw vErr;
 
           priorVariant ? updated++ : added++;
@@ -416,17 +432,20 @@ export default function ImportPage() {
 
         addLog(`✅ ${p.name} — ${added} new colour(s), ${updated} updated`);
       } catch (err) {
+        hadProblems = true;
         addLog(`❌ ${p.parentSku}: ${friendlyError(err, "import failed")}`);
       }
     }
 
     if (newPhotos > 0) addLog("ℹ️ Nayi photos ke thumbnail abhi nahi bane: Admin → Photo Optimizer kholo aur \"thumbnails banao\" chalao.");
-    setBusy(false);
-    show("Import finished. Check the log below.", "success");
+    show(hadProblems ? "Import finished with skipped rows or errors. Check the log." : "Import finished. Check the log below.", hadProblems ? "info" : "success");
+    } finally {
+      operation.current = false;
+      setBusy(false);
+    }
   }
 
-  const badPrice = parsed.reduce((n, p) => n + p.variants.filter((v) => !(v.price > 0)).length, 0);
-  const badMain = parsed.reduce((n, p) => n + p.variants.filter((v) => v.price > 0 && !v.colorGroup).length, 0);
+  const invalidRows = parsed.reduce((n, p) => n + p.variants.filter((v) => importVariantProblem(v)).length, 0);
   const totalVariants = parsed.reduce((n, p) => n + p.variants.length, 0);
   const totalImages = parsed.reduce((n, p) => n + p.variants.reduce((m, v) => m + v.images.length, 0), 0);
 
@@ -454,8 +473,10 @@ export default function ImportPage() {
           type="file"
           accept=".xlsx,.xlsm,.xls,.csv"
           onChange={handleFile}
+          disabled={busy || reading}
           className="block w-full text-sm text-stone-600 file:mr-4 file:rounded-full file:border-0 file:bg-rose-900 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-rose-800"
         />
+        {reading && <p role="status" className="mt-2 text-xs text-stone-500">Reading file…</p>}
         {fileName && <p className="mt-2 text-xs text-stone-500">Loaded: {fileName}</p>}
       </div>
 
@@ -468,22 +489,16 @@ export default function ImportPage() {
             </span>
             <button
               onClick={handleImport}
-              disabled={busy}
+              disabled={busy || reading}
               className="ml-auto rounded-full bg-rose-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-rose-800 disabled:opacity-40"
             >
               {busy ? "Importing…" : "Import to store"}
             </button>
           </div>
 
-          {badPrice > 0 && (
-            <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700">
-              {badPrice} colour me MRP khali ya 0 hai. Wo import me skip honge (laal ₹ dikh raha hai). Excel me MRP bharke dobara upload kar sakte ho.
-            </p>
-          )}
-
-          {badMain > 0 && (
-            <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700">
-              {badMain} colour me Main Color khali hai. Main Color zaroori hai, isliye wo colour import me skip honge. Excel me &quot;Main Color&quot; bharke dobara upload karo.
+          {invalidRows > 0 && (
+            <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700">
+              {invalidRows} invalid colour rows will be skipped. Correct the Excel values and upload again.
             </p>
           )}
 
@@ -513,14 +528,10 @@ export default function ImportPage() {
                         <div className="aspect-[3/4] w-full rounded" style={{ backgroundColor: hexFor(v.color) }} />
                       )}
                       <p className="mt-1 truncate text-[10px] text-stone-600">{v.color}</p>
-                      {v.price > 0 && !v.colorGroup ? (
-                        <p className="text-[10px] font-semibold text-red-600">Main Color nahi · skip</p>
-                      ) : v.price > 0 ? (
-                        <p className="text-[10px] font-semibold text-stone-900">
-                          ₹{v.salePrice ?? v.price} · {v.images.length} img
-                        </p>
+                      {importVariantProblem(v) ? (
+                        <p className="text-[10px] font-semibold text-red-600">{importVariantProblem(v)} · skip</p>
                       ) : (
-                        <p className="text-[10px] font-semibold text-red-600">MRP nahi · skip</p>
+                        <p className="text-[10px] font-semibold text-stone-900">₹{v.salePrice ?? v.price} · {v.images.length} img</p>
                       )}
                       {v.stock === null && <p className="text-[10px] text-amber-700">Stock khali</p>}
                     </div>

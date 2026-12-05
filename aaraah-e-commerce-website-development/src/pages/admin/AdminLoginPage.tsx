@@ -74,9 +74,10 @@ export default function AdminLoginPage() {
 
         {user && isAdmin && mfaRequired ? (
           <form onSubmit={handleCode} className="space-y-4 rounded-2xl border border-stone-200 bg-white p-6">
-            {error && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+            {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
             <p className="text-sm text-stone-700">Authenticator app ka 6-digit code daalo.</p>
             <input
+              aria-label="Authenticator code"
               inputMode="numeric"
               autoComplete="one-time-code"
               pattern="[0-9]{6}"
@@ -114,7 +115,7 @@ export default function AdminLoginPage() {
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4 rounded-2xl border border-stone-200 bg-white p-6">
-            {error && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+            {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
             <div>
               <label htmlFor="admin-email" className="mb-1 block text-xs font-medium text-stone-600">
                 Email
@@ -130,8 +131,8 @@ export default function AdminLoginPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-stone-600">Password</label>
-              <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" />
+              <label htmlFor="admin-adminloginpage-password" className="mb-1 block text-xs font-medium text-stone-600">Password</label>
+              <PasswordInput id="admin-adminloginpage-password" value={password} onChange={setPassword} autoComplete="current-password" />
             </div>
             <button
               type="submit"

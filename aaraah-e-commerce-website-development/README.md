@@ -34,18 +34,17 @@ public/                 favicons, robots.txt, admin phone-app (PWA) files
 supabase/migrations/    SQL history (run by hand in the Supabase SQL Editor, in number order; uploading to GitHub does not run them)
 supabase/schema/        live-schema-2026-11-08.sql = snapshot of the live database (REFERENCE ONLY, never run it on the live project;
                         use it to rebuild a new Supabase project)
-supabase/functions/     Edge Functions: create-order, cancel-order, send-payment-confirmed-email, send-shipped-email,
-                        send-expired-emails, weekly-backup (deployed by hand from the Supabase dashboard)
+supabase/functions/     Edge Functions: create-order, cancel-order, razorpay-payment, send-payment-confirmed-email,
+                        send-shipped-email, send-expired-emails, send-push, weekly-backup (deployed separately from Git)
 ```
-These function copies were made equal to the deployed ones on 8 Nov 2026. After you change a function in Supabase, put the
-same code here too, so the copy never becomes older than the live one.
+These are repository copies. Verify the deployed version in Supabase before changing a function; keep the repository and deployment in sync.
 
 ## Data model (short)
-- `products` = design (parent). `product_variants` = colour / SKU (child). Each colour shows as its own card.
+- `products` = design (parent). `product_variants` = colour / SKU (child). Each design and Main Color group shows as one storefront card.
 - Prices: `price` = MRP, `sale_price` = selling price (NULL = no discount). `is_available` follows stock.
 - Orders, order_items, coupons, reviews, wishlist, hero_slides, site_settings, categories (6), collections (4).
-- Payment: manual UPI QR + UTR, admin confirms. COD is off. Free shipping.
-- Unpaid UPI orders without a UTR are auto-cancelled by pg_cron (3 hours; night rule in migration 0036).
+- New orders: Razorpay online payments; COD and manual UPI checkout are disabled. Free shipping. Historical manual UPI orders may still exist.
+- Migration 0045 defines a 30-minute Razorpay payment window and a 5-minute expiry job. Confirm live cron and gateway settings separately.
 
 ## Admin
 `/admin/login`. Admin role is set only from the SQL Editor (`profiles.role`). On phones the admin is a small

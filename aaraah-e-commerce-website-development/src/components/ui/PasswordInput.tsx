@@ -2,10 +2,12 @@ import { useState } from "react";
 
 /** Password field with a show / hide toggle. */
 export function PasswordInput({
+  id,
   value,
   onChange,
   autoComplete = "current-password",
 }: {
+  id?: string;
   value: string;
   onChange: (v: string) => void;
   autoComplete?: string;
@@ -14,6 +16,8 @@ export function PasswordInput({
   return (
     <div className="relative">
       <input
+        id={id}
+        aria-label={id ? undefined : "Password"}
         type={show ? "text" : "password"}
         required
         autoComplete={autoComplete}

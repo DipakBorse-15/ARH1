@@ -204,17 +204,6 @@ export default function CheckoutPage() {
     setSubmitting(true);
     try {
       const mobile = normalizeMobile(form.mobile) ?? form.mobile.trim(); // always 10 digits (no +91 / 0)
-      // Best-effort and de-duplicated: never blocks the order, never saves the same address twice.
-      await saveAddressIfNew({
-        user_id: user.id,
-        full_name: form.full_name,
-        mobile,
-        line1: form.address_line1,
-        line2: form.address_line2 || null,
-        city: form.city,
-        state: form.state,
-        pincode: form.pincode,
-      }).catch(() => {});
 
       const result = await placeOrder({
         items: lines.map((l) => ({ variant_id: l.variant_id, quantity: l.quantity })),
@@ -230,6 +219,19 @@ export default function CheckoutPage() {
         coupon_code: coupon?.code,
         buy_now: !!directItem,
       });
+
+      // Best-effort and de-duplicated: runs after order creation, never blocks payment navigation, never saves the same address twice.
+      void saveAddressIfNew({
+        user_id: user.id,
+        full_name: form.full_name,
+        mobile,
+        line1: form.address_line1,
+        line2: form.address_line2 || null,
+        city: form.city,
+        state: form.state,
+        pincode: form.pincode,
+      }).catch(() => {});
+
 
       void refresh(); // cart is re-read in the background (never throws; Buy Now leaves the cart as it was) - the payment page must not wait for it
       // autoPay: the order page opens the Razorpay payment window by itself (once).
@@ -274,37 +276,37 @@ export default function CheckoutPage() {
             <div className="rounded-2xl border border-stone-200 p-5">
               <h2 className="mb-4 text-sm font-semibold text-stone-900">Shipping details</h2>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Full Name" error={errors.full_name}>
-                  <input className={inputClass} value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
+                <Field id="checkout-full_name" label="Full Name" error={errors.full_name}>
+                  <input className={inputClass} id="checkout-full_name" autoComplete="name" aria-invalid={!!errors.full_name} aria-describedby={errors.full_name ? "checkout-full_name-error" : undefined} value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
                 </Field>
-                <Field label="Mobile Number" error={errors.mobile}>
-                  <input className={inputClass} value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} />
+                <Field id="checkout-mobile" label="Mobile Number" error={errors.mobile}>
+                  <input className={inputClass} id="checkout-mobile" autoComplete="tel" inputMode="tel" aria-invalid={!!errors.mobile} aria-describedby={errors.mobile ? "checkout-mobile-error" : undefined} value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} />
                 </Field>
-                <Field label="Email" error={errors.email} full>
-                  <input className={inputClass} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                <Field id="checkout-email" label="Email" error={errors.email} full>
+                  <input className={inputClass} id="checkout-email" autoComplete="email" inputMode="email" aria-invalid={!!errors.email} aria-describedby={errors.email ? "checkout-email-error" : undefined} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
                 </Field>
-                <Field label="Address" error={errors.address_line1} full>
+                <Field id="checkout-address_line1" label="Address" error={errors.address_line1} full>
                   <input
                     className={inputClass}
-                    value={form.address_line1}
+                    id="checkout-address_line1" autoComplete="address-line1" aria-invalid={!!errors.address_line1} aria-describedby={errors.address_line1 ? "checkout-address_line1-error" : undefined} value={form.address_line1}
                     onChange={(e) => setForm({ ...form, address_line1: e.target.value })}
                   />
                 </Field>
-                <Field label="Apartment, suite, etc. (optional)" full>
+                <Field id="checkout-address_line2" label="Apartment, suite, etc. (optional)" full>
                   <input
                     className={inputClass}
-                    value={form.address_line2}
+                    id="checkout-address_line2" autoComplete="address-line2" value={form.address_line2}
                     onChange={(e) => setForm({ ...form, address_line2: e.target.value })}
                   />
                 </Field>
-                <Field label="City" error={errors.city}>
-                  <input className={inputClass} value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+                <Field id="checkout-city" label="City" error={errors.city}>
+                  <input className={inputClass} id="checkout-city" autoComplete="address-level2" aria-invalid={!!errors.city} aria-describedby={errors.city ? "checkout-city-error" : undefined} value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
                 </Field>
-                <Field label="State" error={errors.state}>
-                  <input className={inputClass} value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} />
+                <Field id="checkout-state" label="State" error={errors.state}>
+                  <input className={inputClass} id="checkout-state" autoComplete="address-level1" aria-invalid={!!errors.state} aria-describedby={errors.state ? "checkout-state-error" : undefined} value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} />
                 </Field>
-                <Field label="Pincode" error={errors.pincode}>
-                  <input className={inputClass} value={form.pincode} onChange={(e) => setForm({ ...form, pincode: e.target.value })} />
+                <Field id="checkout-pincode" label="Pincode" error={errors.pincode}>
+                  <input className={inputClass} id="checkout-pincode" autoComplete="postal-code" inputMode="numeric" aria-invalid={!!errors.pincode} aria-describedby={errors.pincode ? "checkout-pincode-error" : undefined} value={form.pincode} onChange={(e) => setForm({ ...form, pincode: e.target.value })} />
                 </Field>
               </div>
             </div>
@@ -428,14 +430,16 @@ function tidyMobile(value: string | null | undefined): string {
   return normalizeMobile(value) ?? String(value ?? "");
 }
 
-const inputClass = "w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-rose-900 focus:outline-none";
+const inputClass = "w-full rounded-lg border border-stone-300 px-3 py-2 text-base focus:border-rose-900 focus:outline-none";
 
 function Field({
+  id,
   label,
   error,
   full,
   children,
 }: {
+  id: string;
   label: string;
   error?: string;
   full?: boolean;
@@ -443,9 +447,9 @@ function Field({
 }) {
   return (
     <div className={full ? "sm:col-span-2" : ""}>
-      <label className="mb-1 block text-xs font-medium text-stone-600">{label}</label>
+      <label htmlFor={id} className="mb-1 block text-xs font-medium text-stone-600">{label}</label>
       {children}
-      {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
+      {error && <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-rose-600">{error}</p>}
     </div>
   );
 }

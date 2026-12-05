@@ -59,10 +59,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   /** Reads the assurance level from the stored session (no network call). */
   async function checkMfa() {
     try {
-      const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-      setMfaRequired(!!data && data.currentLevel !== "aal2" && data.nextLevel === "aal2");
+      const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      // Unknown assurance is not a successful check. Keep the existing enrollment path for known AAL1 accounts.
+      setMfaRequired(!!error || !data?.currentLevel || (data.currentLevel !== "aal2" && data.nextLevel === "aal2"));
     } catch {
-      setMfaRequired(false);
+      setMfaRequired(true);
     }
   }
 

@@ -50,10 +50,10 @@ export default function RegisterPage() {
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4 rounded-2xl border border-stone-200 p-6">
-          {error && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+          {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
           <div>
-            <label className="mb-1 block text-xs font-medium text-stone-600">Full Name</label>
-            <input
+            <label htmlFor="registerpage-full-name" className="mb-1 block text-xs font-medium text-stone-600">Full Name</label>
+            <input id="registerpage-full-name"
               required
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
@@ -61,8 +61,8 @@ export default function RegisterPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-stone-600">Mobile Number</label>
-            <input
+            <label htmlFor="registerpage-mobile-number" className="mb-1 block text-xs font-medium text-stone-600">Mobile Number</label>
+            <input id="registerpage-mobile-number"
               required
               type="tel"
               inputMode="tel"
@@ -74,8 +74,8 @@ export default function RegisterPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-stone-600">Email</label>
-            <input
+            <label htmlFor="registerpage-email" className="mb-1 block text-xs font-medium text-stone-600">Email</label>
+            <input id="registerpage-email"
               type="email"
               required
               value={email}
@@ -84,8 +84,8 @@ export default function RegisterPage() {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-stone-600">Password</label>
-            <PasswordInput value={password} onChange={setPassword} autoComplete="new-password" />
+            <label htmlFor="registerpage-password" className="mb-1 block text-xs font-medium text-stone-600">Password</label>
+            <PasswordInput id="registerpage-password" value={password} onChange={setPassword} autoComplete="new-password" />
           </div>
           <button
             type="submit"

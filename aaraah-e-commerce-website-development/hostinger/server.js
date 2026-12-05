@@ -578,7 +578,7 @@ function refreshHomeShare() {
   homeShare.busy = true;
   const get = (path) =>
     fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      headers: sbHeaders(key),
       signal: AbortSignal.timeout(4000),
     }).then((r) => (r.ok ? r.json() : []));
   const publicPrefix = `${SUPABASE_URL.replace(/\/+$/, "")}/storage/v1/object/public/`;

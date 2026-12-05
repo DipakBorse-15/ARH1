@@ -35,10 +35,10 @@ export default function LoginPage() {
       <SEO title="Sign In" canonicalPath="/login" />
       <h1 className="mb-6 text-center font-serif text-3xl font-semibold text-stone-900">Welcome back</h1>
       <form onSubmit={handleSubmit} className="space-y-4 rounded-2xl border border-stone-200 p-6">
-        {error && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+        {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
         <div>
-          <label className="mb-1 block text-xs font-medium text-stone-600">Email</label>
-          <input
+          <label htmlFor="loginpage-email" className="mb-1 block text-xs font-medium text-stone-600">Email</label>
+          <input id="loginpage-email"
             type="email"
             required
             value={email}
@@ -47,8 +47,8 @@ export default function LoginPage() {
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-stone-600">Password</label>
-          <PasswordInput value={password} onChange={setPassword} autoComplete="current-password" />
+          <label htmlFor="loginpage-password" className="mb-1 block text-xs font-medium text-stone-600">Password</label>
+          <PasswordInput id="loginpage-password" value={password} onChange={setPassword} autoComplete="current-password" />
           <div className="mt-1.5 text-right">
             <Link to="/forgot-password" className="text-xs font-medium text-rose-900 hover:underline">
               Forgot password?
