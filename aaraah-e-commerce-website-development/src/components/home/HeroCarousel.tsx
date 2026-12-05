@@ -28,6 +28,9 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
   const { settings } = useSiteSettings();
   const logo = settings?.logo_url;
   const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [leaving, setLeaving] = useState<number | null>(null); // slide that is sliding out
   const [dir, setDir] = useState<1 | -1>(1); // 1 = next (slides to the left), -1 = previous
   const [cycled, setCycled] = useState(carouselHasMoved); // true once the carousel has moved at least once
@@ -53,11 +56,11 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
   }
 
   useEffect(() => {
-    if (total <= 1) return;
+    if (total <= 1 || paused || hovered || focused) return;
     const t = setTimeout(() => go((active + 1) % total, 1), delay);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, total, delay]);
+  }, [active, total, delay, paused, hovered, focused]);
 
   useEffect(() => () => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
@@ -71,7 +74,10 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
   }
 
   return (
-    <section className="relative overflow-hidden bg-amber-50 text-white">
+    <section className="relative overflow-hidden bg-amber-50 text-white" aria-label="Featured collections"
+      onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
+      onFocusCapture={() => setFocused(true)}
+      onBlurCapture={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
       {/* All slides share one grid cell so the banner never changes height while rotating.
           Web: centred frame, 74.8% of the screen wide (max 1418px, so zooming out does not stretch it). Phones: full width. */}
       <style>{SLIDE_CSS}</style>
@@ -79,6 +85,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
         {/* Slide 1 — default banner */}
         <div
           aria-hidden={active !== 0}
+          inert={active !== 0}
           className={`col-start-1 row-start-1 bg-gradient-to-br from-rose-950 via-rose-900 to-amber-800 ${slideClass(0)}`}
         >
           <div className="mx-auto grid h-full max-w-7xl grid-cols-[1.35fr_1fr] items-center gap-[2cqw] px-[4cqw] py-[3cqw] sm:content-center sm:gap-8 sm:px-6 sm:py-6 md:grid-cols-2 md:py-10">
@@ -128,11 +135,15 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
             <div
               key={slide.id}
               aria-hidden={active !== i + 1}
+              inert={active !== i + 1}
               className={`relative col-start-1 row-start-1 bg-stone-900 ${slideClass(i + 1)}`}
             >
               {isShown && (
                 <>
-                  <img src={imgSrc(slide.image)} alt={slide.title || "AARAAH banner"} className="absolute inset-0 h-full w-full object-cover" />
+                  <picture>
+                    {slide.mobile_image && <source media="(max-width: 639px)" srcSet={imgSrc(slide.mobile_image)} />}
+                    <img src={imgSrc(slide.image)} alt={slide.title || "AARAAH banner"} className={`absolute inset-0 h-full w-full ${slide.mobile_image ? "object-contain sm:object-cover" : "object-cover"}`} />
+                  </picture>
                   {(slide.title || slide.subtitle || (slide.cta_text && slide.cta_link)) && (
                     <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent" />
                   )}
@@ -160,6 +171,11 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
 
         {slides.length > 0 && (
           <>
+            <button type="button" onClick={() => setPaused((p) => !p)}
+              aria-label={paused ? "Resume automatic slide rotation" : "Pause automatic slide rotation"}
+              className="absolute right-2 top-2 z-10 flex min-h-11 min-w-11 items-center justify-center rounded-full bg-stone-900/80 px-3 text-xs font-semibold text-white">
+              {paused ? "Play" : "Pause"}
+            </button>
             <button
               type="button"
               onClick={() => go((active - 1 + total) % total, -1)}

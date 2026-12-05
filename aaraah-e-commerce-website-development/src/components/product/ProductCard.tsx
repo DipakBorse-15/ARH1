@@ -19,10 +19,11 @@ function colorSlug(color: string | null) {
  * when flattening a product's variants into individual grid cards.
  */
 export function ProductCard({ product, variant, eager = false }: { product: ProductWithVariants; variant?: ProductVariant; eager?: boolean }) {
-  const [loaded, setLoaded] = useState(false);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   // 2nd photo is fetched only once the mouse first touches the card (no extra image traffic otherwise; phones never load it).
   const [hovered, setHovered] = useState(false);
-  const [loaded2, setLoaded2] = useState(false);
+  const [loaded2Src, setLoaded2Src] = useState<string | null>(null);
   const summary = useRatingSummary();
   const activeVariants = product.variants.filter((v) => v.active);
   const shown = variant ?? activeVariants[0];
@@ -30,6 +31,10 @@ export function ProductCard({ product, variant, eager = false }: { product: Prod
 
   const image = shown.images?.[0];
   const image2 = shown.images?.[1];
+  const src = thumbUrl(image);
+  const src2 = thumbUrl(image2);
+  const loaded = !!src && loadedSrc === src;
+  const failed = !!src && failedSrc === src;
   const inStock = shown.is_available && shown.stock_quantity > 0;
   // The card shows the MAIN colour only; variation colours (maroon, wine ...) appear on the product page.
   const shownKey = mainColorKey(shown);
@@ -42,50 +47,53 @@ export function ProductCard({ product, variant, eager = false }: { product: Prod
   );
 
   return (
+    <div className="relative group" onMouseEnter={() => setHovered(true)}>
     <Link
       to={`/products/${product.slug}${shown.color ? `?variant=${encodeURIComponent(colorSlug(shown.color))}` : ""}`}
-      className="group block overflow-hidden rounded-2xl border border-stone-200 bg-white transition-all duration-300 hover:border-rose-900"
-      onMouseEnter={() => setHovered(true)}
+      className="block overflow-hidden rounded-2xl border border-stone-200 bg-white transition-all duration-300 hover:border-rose-900"
     >
       <div className="relative aspect-[3/4] overflow-hidden bg-stone-100">
-        {image ? (
+        {image && src && !failed ? (
           <>
             {!loaded && <div className="absolute inset-0 animate-shimmer" />}
             <img
-              src={thumbUrl(image)}
+              key={src}
+              src={src}
               alt={image.alt_text || product.name}
               loading={eager ? "eager" : "lazy"}
               fetchPriority={eager ? "high" : undefined}
               decoding="async"
               width={480}
               height={640}
-              onLoad={() => setLoaded(true)}
+              onLoad={() => setLoadedSrc(src)}
+              onError={() => setFailedSrc(src)}
               className={`h-full w-full object-cover object-top transition-opacity duration-500 ${
                 loaded ? "opacity-100" : "opacity-0"
               }`}
             />
-            {hovered && image2 && (
+            {hovered && image2 && src2 && (
               <img
-                src={thumbUrl(image2)}
+                key={src2}
+                src={src2}
                 alt=""
                 aria-hidden="true"
                 decoding="async"
-                onLoad={() => setLoaded2(true)}
+                onLoad={() => setLoaded2Src(src2)}
+                onError={() => setLoaded2Src(null)}
                 className={`absolute inset-0 h-full w-full object-cover object-top transition-opacity duration-300 ${
-                  loaded2 ? "opacity-0 group-hover:opacity-100" : "opacity-0"
+                  loaded2Src === src2 ? "opacity-0 group-hover:opacity-100" : "opacity-0"
                 }`}
               />
             )}
           </>
         ) : (
-          <div className="flex h-full w-full items-center justify-center text-stone-300">No Image</div>
+          <div className="flex h-full w-full items-center justify-center text-stone-500">{failed ? "Image unavailable" : "No Image"}</div>
         )}
         {!inStock && (
           <span className="absolute left-2 top-2 rounded-full bg-stone-900/90 px-2.5 py-1 text-[11px] font-medium text-white">
             Out of stock
           </span>
         )}
-        <WishlistButton variantId={shown.id} className="absolute bottom-2 right-2" />
         {product.collection?.name && (
           <span className="absolute right-2 top-2 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-medium text-rose-900">
             {product.collection.name}
@@ -121,5 +129,9 @@ export function ProductCard({ product, variant, eager = false }: { product: Prod
         </div>
       </div>
     </Link>
+    <div className="pointer-events-none absolute inset-x-px top-px aspect-[3/4]">
+      <WishlistButton variantId={shown.id} className="pointer-events-auto absolute bottom-2 right-2" />
+    </div>
+    </div>
   );
 }

@@ -9,19 +9,19 @@ const WA_LINK = `https://wa.me/${siteConfig.whatsappNumber}?text=${encodeURIComp
 const FAQS: { q: string; a: string }[] = [
   {
     q: "How do I place an order?",
-    a: "Add the products you like to your cart, open the cart and tap Checkout, sign in or create an account, enter your address and place the order. You then pay by UPI using the QR code on the order page.",
+    a: "Add the products you like to your cart, open the cart and tap Checkout, sign in or create an account, enter your address and place the order. Complete the online payment in the Razorpay payment window.",
   },
   {
     q: "Which payment methods do you accept?",
-    a: "Right now we accept UPI (GPay, PhonePe, Paytm and any other UPI app). Cash on Delivery is coming soon.",
+    a: "We accept online payments through Razorpay, using the payment options shown at checkout. Cash on Delivery is not available.",
   },
   {
     q: "I have paid. How will I know my order is confirmed?",
-    a: "After paying, enter the UTR / transaction number from your UPI app on the order page. We check the payment and confirm your order, and you will see the status change under Account → My Orders. We also email you.",
+    a: "Once your online payment is verified, your order is confirmed automatically. You can check the status under Account → My Orders. No manual UTR entry is needed for a Razorpay order. We also send an email confirmation.",
   },
   {
     q: "What happens if I do not pay?",
-    a: "An order placed between 7:00 AM and 6:00 PM is held for 3 hours. An order placed between 6:00 PM and 7:00 AM is held until 10:00 AM the next morning. If no payment is received by then, it is cancelled automatically so the stock can go to other customers. You can place the order again any time.",
+    a: "Online orders have a 30-minute payment window. Unpaid orders are cancelled automatically after this window, and the reserved stock is released. If your payment was deducted, check the order status or contact us before placing another order.",
   },
   {
     q: "Is there a shipping charge?",
@@ -76,7 +76,7 @@ export default function InfoPage({ doc }: { doc: InfoKey }) {
         <Section heading="How we work">
           <ul className="list-disc space-y-1 pl-5">
             <li>Free shipping on every order within India.</li>
-            <li>Simple UPI payment; we confirm your order once we see the payment.</li>
+            <li>Online payment through Razorpay; your order is confirmed after payment verification.</li>
             <li>Orders are dispatched in 1–3 working days after confirmation.</li>
             <li>7-day returns for damaged, defective or wrong items.</li>
             <li>

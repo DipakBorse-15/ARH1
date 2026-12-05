@@ -26,10 +26,11 @@ async function rows(base, key, table, select, extra = "") {
     });
     if (!res.ok) throw new Error(`${table}: ${res.status}`);
     const page = await res.json();
+    if (!Array.isArray(page)) throw new Error(`${table}: invalid response`);
     out.push(...page);
-    if (page.length < 1000) break;
+    if (page.length < 1000) return out;
   }
-  return out;
+  throw new Error(`${table}: sitemap row limit reached`);
 }
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -40,23 +41,23 @@ export default async function handler(req, res) {
 
   const urls = STATIC_PATHS.map((p) => ({ loc: SITE + p, priority: p === "/" ? "1.0" : "0.3" }));
   try {
-    if (base && key) {
-      const [cats, designs, cols] = await Promise.all([
-        rows(base, key, "categories", "slug", "&active=eq.true&order=slug"),
-        // One address per design (all its colours are one page: /products/<slug>); only designs that have an active colour.
-        rows(base, key, "products", "slug,updated_at,product_variants!inner(id)", "&active=eq.true&product_variants.active=eq.true&order=slug"),
-        rows(base, key, "collections", "slug", "&active=eq.true&order=slug").catch(() => []),
-      ]);
-      for (const c of cols) urls.push({ loc: `${SITE}/collection/${c.slug}`, priority: "0.7" });
-      for (const c of cats) {
-        urls.push({ loc: `${SITE}/category/${c.slug}`, priority: "0.8" });
-        urls.push({ loc: `${SITE}/category/${c.slug}/all`, priority: "0.7" });
-      }
-      for (const p of designs) {
-        if (!p.slug) continue;
-        urls.push({ loc: `${SITE}/products/${p.slug}`, priority: "0.8", lastmod: p.updated_at });
-      }
+    if (!base || !key) throw new Error("Sitemap not configured");
+    const [cats, designs, cols] = await Promise.all([
+      rows(base, key, "categories", "slug", "&active=eq.true&order=slug"),
+      // One address per design (all its colours are one page: /products/<slug>); only designs that have an active colour.
+      rows(base, key, "products", "slug,updated_at,product_variants!inner(id)", "&active=eq.true&product_variants.active=eq.true&order=slug"),
+      rows(base, key, "collections", "slug", "&active=eq.true&order=slug"),
+    ]);
+    for (const c of cols) urls.push({ loc: `${SITE}/collection/${c.slug}`, priority: "0.7" });
+    for (const c of cats) {
+      urls.push({ loc: `${SITE}/category/${c.slug}`, priority: "0.8" });
+      urls.push({ loc: `${SITE}/category/${c.slug}/all`, priority: "0.7" });
     }
+    for (const p of designs) {
+      if (!p.slug) continue;
+      urls.push({ loc: `${SITE}/products/${p.slug}`, priority: "0.8", lastmod: p.updated_at });
+    }
+    if (urls.length > 50000) throw new Error("Sitemap URL limit reached");
   } catch (e) {
     // Database trouble: a 200 with only the 8 static pages would be remembered (and shown to Google) as the real sitemap.
     res.setHeader("Content-Type", "text/plain; charset=utf-8");

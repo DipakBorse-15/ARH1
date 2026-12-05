@@ -5,7 +5,15 @@ import { colorSlug } from "./_lib/seoText.js";
 import { sbHeaders } from "./_lib/sbHeaders.js";
 
 const SITE = "https://aaraah.in";
-const GOOGLE_CATEGORY = "Apparel & Accessories > Clothing > Traditional & Ceremonial Clothing > Saris & Lehengas";
+const SARIS_LEHENGAS_CATEGORY = "Apparel & Accessories > Clothing > Traditional & Ceremonial Clothing > Saris & Lehengas";
+
+// Google assigns a category automatically when this optional override is absent.
+// Do not assign the sari/lehenga taxonomy to unrelated garments.
+function googleCategory(category) {
+  return ["sarees", "saree", "lehengas", "lehenga"].includes(category?.slug)
+    ? SARIS_LEHENGAS_CATEGORY
+    : null;
+}
 
 const esc = (s) =>
   String(s ?? "")
@@ -26,10 +34,11 @@ async function rows(base, key, select, extra) {
     });
     if (!res.ok) throw new Error(`product_variants: ${res.status}`);
     const page = await res.json();
+    if (!Array.isArray(page)) throw new Error("Invalid product feed response");
     out.push(...page);
-    if (page.length < 1000) break;
+    if (page.length < 1000) return out;
   }
-  return out;
+  throw new Error("Product feed row limit reached");
 }
 
 export default async function handler(req, res) {
@@ -43,7 +52,7 @@ export default async function handler(req, res) {
   let variants;
   try {
     const select =
-      "sku,color,price,sale_price,stock_quantity,is_available,fabric_type,description,sort_order,images:product_images(url,sort_order),products!inner(slug,name,brand,parent_sku,description,category:categories(name))";
+      "sku,color,price,sale_price,stock_quantity,is_available,fabric_type,description,sort_order,images:product_images(url,sort_order),products!inner(slug,name,brand,parent_sku,description,category:categories(name,slug))";
     variants = await rows(base, key, select, "&active=eq.true&products.active=eq.true&order=id");
   } catch (e) {
     res.status(502).send("Could not read products");
@@ -62,6 +71,7 @@ export default async function handler(req, res) {
     const link = `${SITE}/products/${encodeURIComponent(p.slug)}${color ? `?variant=${encodeURIComponent(colorSlug(color))}` : ""}`;
     const onSale = v.sale_price != null && Number(v.sale_price) > 0 && Number(v.sale_price) < Number(v.price);
     const inStock = v.is_available && v.stock_quantity > 0;
+    const category = googleCategory(p.category);
     const lines = [
       `<g:id>${esc(v.sku)}</g:id>`,
       `<g:title>${esc(title)}</g:title>`,
@@ -75,7 +85,7 @@ export default async function handler(req, res) {
       `<g:brand>${esc(p.brand || "AARAAH")}</g:brand>`,
       `<g:condition>new</g:condition>`,
       `<g:identifier_exists>no</g:identifier_exists>`,
-      `<g:google_product_category>${esc(GOOGLE_CATEGORY)}</g:google_product_category>`,
+      ...(category ? [`<g:google_product_category>${esc(category)}</g:google_product_category>`] : []),
       ...(p.category && p.category.name ? [`<g:product_type>${esc(p.category.name)}</g:product_type>`] : []),
       ...(p.parent_sku ? [`<g:item_group_id>${esc(p.parent_sku)}</g:item_group_id>`] : []),
       ...(color ? [`<g:color>${esc(color)}</g:color>`] : []),

@@ -34,7 +34,13 @@ export default async function handler(req, res) {
       "s-maxage=60"
     );
 
-  if (!slug || !base || !key) return notFound();
+  const unavailable = () => {
+    res.setHeader("Retry-After", "60");
+    return html(res, 503, "<!doctype html><html><head><title>AARAAH</title></head><body>Product temporarily unavailable</body></html>", "no-store");
+  };
+
+  if (!slug) return notFound();
+  if (!base || !key) return unavailable();
 
   let product;
   try {
@@ -43,8 +49,9 @@ export default async function handler(req, res) {
       `${base}/rest/v1/products?select=${encodeURIComponent(select)}&slug=eq.${encodeURIComponent(slug)}&active=eq.true&limit=1`,
       { headers: sbHeaders(key) }
     );
-    if (!r.ok) return notFound();
+    if (!r.ok) return unavailable();
     const rows = await r.json();
+    if (!Array.isArray(rows)) return unavailable();
     product = rows && rows[0];
     if (!product) {
       // Older web address of a product whose address was shortened -> permanent redirect to the new one.
@@ -52,7 +59,9 @@ export default async function handler(req, res) {
         `${base}/rest/v1/products?select=slug&old_slugs=cs.${encodeURIComponent(`{${slug}}`)}&active=eq.true&limit=1`,
         { headers: sbHeaders(key) }
       );
-      const found = o.ok ? await o.json() : [];
+      if (!o.ok) return unavailable();
+      const found = await o.json();
+      if (!Array.isArray(found)) return unavailable();
       if (found && found[0] && found[0].slug) {
         res.setHeader("Location", `/products/${encodeURIComponent(found[0].slug)}${variantParam ? `?variant=${encodeURIComponent(variantParam)}` : ""}`);
         res.setHeader("Cache-Control", "s-maxage=3600");
@@ -60,7 +69,7 @@ export default async function handler(req, res) {
       }
     }
   } catch {
-    return notFound();
+    return unavailable();
   }
   if (!product) return notFound();
 

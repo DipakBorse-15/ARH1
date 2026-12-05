@@ -2,7 +2,7 @@ import { siteConfig } from "@/config/site";
 import type { ProductVariant } from "@/types";
 
 export function formatINR(amount: number): string {
-  return `${siteConfig.currencySymbol}${amount.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+  return `${siteConfig.currencySymbol}${Number(amount).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 }
 
 export function PriceDisplay({ variant, size = "md" }: { variant: ProductVariant; size?: "sm" | "md" | "lg" }) {
