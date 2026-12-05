@@ -18,6 +18,7 @@ import zlib from "node:zlib";
 import crypto from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { sbHeaders } from "../api/_lib/sbHeaders.js";
+import { readImageBody, imageUnavailable } from "./imageResponse.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(HERE, "..");
@@ -124,10 +125,10 @@ function handleCspReport(req, res) {
 /* 0b. Limits that protect Supabase (egress / request count)           */
 /* ------------------------------------------------------------------ */
 // "Miss" = a photo that is not on this server's disk yet, so Supabase has to be asked. Real visitors cause few misses
-// (each photo only once). Someone asking for thousands of different addresses is stopped: such a request is simply sent
-// to Supabase directly (302), so a real visitor never loses a photo and this server does no work for the attacker.
+// (each photo only once). Excess uncached requests receive a retryable response rather than bypassing the egress protection.
 const MISS_PER_IP_PER_MIN = Number(process.env.IMG_MISS_PER_IP_MIN) || 90;
 const MISS_GLOBAL_PER_MIN = Number(process.env.IMG_MISS_GLOBAL_MIN) || 900;
+const MAX_IMAGE_DOWNLOADS = 12;
 const missByIp = new Map(); // ip -> { at, n }
 let missGlobal = { at: 0, n: 0 };
 function clientIp(req) {
@@ -333,7 +334,7 @@ try {
   fs.mkdirSync(IMG_CACHE_DIR, { recursive: true });
   cacheReady = true;
 } catch (err) {
-  log("img cache folder could not be created, photos will go straight to Supabase:", err.message);
+  log("img cache folder could not be created, photos will be served without persistent caching:", err.message);
 }
 
 const inflight = new Map(); // cache key -> Promise (many visitors asking for the same new photo = one download)
@@ -362,10 +363,7 @@ async function downloadToCache(key, upstreamUrl) {
   if (!upstream.ok) throw new Error(`upstream ${upstream.status}`);
   const type = String(upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
   if (!type.startsWith("image/")) throw new Error(`not an image: ${type}`);
-  const declared = Number(upstream.headers.get("content-length") || 0);
-  if (declared > IMG_MAX_BYTES) throw new Error("too large");
-  const buf = Buffer.from(await upstream.arrayBuffer());
-  if (buf.length > IMG_MAX_BYTES) throw new Error("too large");
+  const buf = await readImageBody(upstream, IMG_MAX_BYTES);
   const p = cachePaths(key);
   const entry = { ...p, type, size: buf.length, buf };
   if (cacheReady) {
@@ -443,9 +441,8 @@ async function serveImage(req, res, pathname) {
       res.end("Not found");
       return;
     }
-    if (!inflight.has(key) && !missAllowed(req)) {
-      res.writeHead(302, { Location: upstreamUrl, "Cache-Control": "no-store" });
-      res.end();
+    if (!inflight.has(key) && (inflight.size >= MAX_IMAGE_DOWNLOADS || !missAllowed(req))) {
+      imageUnavailable(res, 429);
       return;
     }
     try {
@@ -456,10 +453,9 @@ async function serveImage(req, res, pathname) {
       }
       entry = await p;
     } catch (err) {
-      // Never leave a visitor without a photo: send them to Supabase directly this one time.
-      log("img proxy fallback to Supabase:", key, err && err.message);
-      res.writeHead(302, { Location: upstreamUrl, "Cache-Control": "no-store" });
-      res.end();
+      // A direct redirect would bypass the proxy's quota and size protections.
+      log("img proxy upstream unavailable:", err && err.message);
+      imageUnavailable(res, 503);
       return;
     }
     if (entry.notFound) {

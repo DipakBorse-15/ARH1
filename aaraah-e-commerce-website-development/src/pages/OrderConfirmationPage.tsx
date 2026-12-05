@@ -8,7 +8,7 @@ import { RazorpayPaymentCard } from "@/components/payment/RazorpayPaymentCard";
 import type { RazorpayPayInfo } from "@/services/orders";
 import { paymentMethodLabel } from "@/services/orders";
 import { useLiveOrder } from "@/hooks/useLiveOrder";
-import { trackPurchase } from "@/lib/analytics";
+import { trackPurchase, isConfirmedPurchase } from "@/lib/analytics";
 
 export default function OrderConfirmationPage() {
   const { orderId } = useParams();
@@ -17,12 +17,10 @@ export default function OrderConfirmationPage() {
   const orderNumber = navState?.orderNumber;
   const { order, loading, error, refetch } = useLiveOrder(orderId);
 
-  // Analytics: "Purchase" is sent once per order, only when the customer has really paid:
-  // the payment arrived (online), or the UTR was submitted / the shop marked an old UPI payment received.
+  // A submitted payment reference is not proof of a completed sale.
   const orderForTracking = order;
   useEffect(() => {
-    if (!orderForTracking || orderForTracking.status === "cancelled") return;
-    if (!orderForTracking.payment_reference && orderForTracking.payment_status !== "paid") return;
+    if (!orderForTracking || !isConfirmedPurchase(orderForTracking)) return;
     trackPurchase(
       orderForTracking.order_number,
       orderForTracking.total,

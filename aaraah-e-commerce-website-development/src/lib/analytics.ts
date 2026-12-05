@@ -132,17 +132,29 @@ export function trackBeginCheckout(items: TrackItem[]) {
   });
 }
 
-/** Sent once per order, when the customer has paid (UTR submitted or payment marked received). */
+// In-memory dedup also works when browser storage is blocked. Persist per
+// destination only once that destination has accepted the event into its queue.
+const queuedPurchases = new Set<string>();
+function queuePurchaseOnce(key: string, dispatch: () => void) {
+  if (queuedPurchases.has(key)) return;
+  try { if (localStorage.getItem(key)) return; } catch { /* memory fallback */ }
+  dispatch();
+  queuedPurchases.add(key);
+  try { localStorage.setItem(key, "1"); } catch { /* memory fallback */ }
+}
+/** Browser-only conversion reporting. This is not an authoritative delivery receipt. */
 export function trackPurchase(orderNumber: string, total: number, items: TrackItem[]) {
-  safe(() => {
-    const key = `aaraah_tracked_${orderNumber}`;
-    try {
-      if (localStorage.getItem(key)) return;
-      localStorage.setItem(key, "1");
-    } catch {
-      /* storage blocked: may send twice on reload, acceptable */
-    }
-    window.gtag?.("event", "purchase", { transaction_id: orderNumber, currency: "INR", value: total, items: gaItems(items) });
-    window.fbq?.("track", "Purchase", { content_type: "product", content_ids: items.map((i) => i.id), contents: fbContents(items), value: total, currency: "INR" });
-  });
+  if (!orderNumber || !Number.isFinite(total) || total <= 0 || !items.length) return;
+  // Preserve earlier browser markers to avoid re-reporting historical sales after rollout.
+  try { if (localStorage.getItem(`aaraah_tracked_${orderNumber}`)) return; } catch { /* memory fallback */ }
+  initAnalytics();
+  if (GA_ID && window.gtag) safe(() => queuePurchaseOnce(`aaraah_purchase_ga_${orderNumber}`, () =>
+    window.gtag!("event", "purchase", { transaction_id: orderNumber, currency: "INR", value: total, items: gaItems(items) })));
+  if (PIXEL_ID && window.fbq) safe(() => queuePurchaseOnce(`aaraah_purchase_meta_${orderNumber}`, () =>
+    window.fbq!("track", "Purchase", { content_type: "product", content_ids: items.map((i) => i.id), contents: fbContents(items), value: total, currency: "INR" },
+      { eventID: `aaraah-purchase-${orderNumber}` })));
+}
+
+export function isConfirmedPurchase(order: { status: string; payment_status: string } | null | undefined): boolean {
+  return !!order && order.payment_status === "paid" && ["confirmed", "processing", "shipped", "delivered"].includes(order.status);
 }
