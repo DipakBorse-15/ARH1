@@ -21,7 +21,7 @@ create or replace function public.razorpay_mark_paid(p_order_id uuid, p_payment_
 returns text
 language plpgsql
 security definer set search_path = public
-as $
+as $$
 declare
   v public.orders%rowtype;
 begin
@@ -61,7 +61,7 @@ begin
   where id = p_order_id;
   return 'paid';
 end;
-$;
+$$;
 
 revoke all on function public.razorpay_mark_paid(uuid, text) from public, anon, authenticated;
 grant execute on function public.razorpay_mark_paid(uuid, text) to service_role;
