@@ -12,7 +12,7 @@ CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{}'::
 \ir ../../supabase/migrations/0051_coupon_rebuild_consistency.sql
 ALTER TABLE public.orders ADD COLUMN payment_reference text,
  ADD COLUMN cancel_reason text, ADD COLUMN razorpay_order_id text,
- ADD COLUMN razorpay_payment_id text, ADD COLUMN paid_at timestamptz, ADD COLUMN shipped_at timestamptz,
+ ADD COLUMN razorpay_payment_id text, ADD COLUMN paid_at timestamptz, ADD COLUMN IF NOT EXISTS shipped_at timestamptz,
  ADD COLUMN buy_now boolean NOT NULL DEFAULT false;
 \ir ../../supabase/migrations/0053_order_stock_safeguards.sql
 \ir ../../supabase/migrations/0054_order_status_guard_rebuild.sql
