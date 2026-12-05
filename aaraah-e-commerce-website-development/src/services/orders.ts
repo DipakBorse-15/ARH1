@@ -247,7 +247,7 @@ export interface RazorpaySuccess {
 }
 
 /** Right after the payment window says "success": the server checks the payment and marks the order paid. */
-export function verifyRazorpayPayment(orderId: string, r: RazorpaySuccess): Promise<{ status: "paid" | "refunded"; message?: string }> {
+export function verifyRazorpayPayment(orderId: string, r: RazorpaySuccess): Promise<{ status: "paid" | "refunded" | "refund_pending" | "refund_review"; message?: string }> {
   return callRazorpayFunction({ action: "verify", order_id: orderId, ...r });
 }
 

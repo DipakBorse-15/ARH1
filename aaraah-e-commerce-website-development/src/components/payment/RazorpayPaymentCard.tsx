@@ -83,10 +83,12 @@ export function RazorpayPaymentCard({
   async function confirmOnServer(r: { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string }) {
     try {
       const res = await verifyRazorpayPayment(order.id, r);
-      if (res.status === "refunded") {
-        show(res.message || "Your payment will be refunded automatically.", "info");
-      } else {
+      if (res.status === "paid") {
         show("Payment received. Thank you!", "success");
+      } else {
+        const message = res.message || "Your refund status is being verified. Please do not pay again.";
+        setNote({ tone: "info", text: message });
+        show(message, "info");
       }
     } catch {
       // The money may well have been taken: never ask the customer to pay again. The webhook confirms the order on its own,

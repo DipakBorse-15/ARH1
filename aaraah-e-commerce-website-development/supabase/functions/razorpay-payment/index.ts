@@ -58,13 +58,13 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 // ---------------------------------------------------------------- Razorpay API
-async function rzp(path: string, method: "GET" | "POST", body?: unknown): Promise<Row> {
+async function rzp(path: string, method: "GET" | "POST", body?: unknown, extraHeaders: Record<string,string> = {}): Promise<Row> {
   const keyId = Deno.env.get("RAZORPAY_KEY_ID");
   const keySecret = Deno.env.get("RAZORPAY_KEY_SECRET");
   if (!keyId || !keySecret) throw new HttpError(500, "Razorpay keys are not set");
   const res = await fetch(`https://api.razorpay.com/v1${path}`, {
     method,
-    headers: { Authorization: `Basic ${btoa(`${keyId}:${keySecret}`)}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Basic ${btoa(`${keyId}:${keySecret}`)}`, "Content-Type": "application/json", ...extraHeaders },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(15000),
   });
@@ -133,7 +133,7 @@ function itemRows(order: Row) {
 }
 
 // ---------------------------------------------------------------- what happens once money is confirmed
-type Settled = "paid" | "reopened" | "already" | "refunded";
+type Settled = "paid" | "reopened" | "already" | "refunded" | "refund_pending" | "refund_review";
 
 async function loadOrderByRazorpayId(admin: Db, rzpOrderId: string): Promise<Row | null> {
   const { data, error } = await admin.from("orders").select("*, items:order_items(*)").eq("razorpay_order_id", rzpOrderId).maybeSingle();
@@ -156,21 +156,18 @@ async function settle(admin: Db, order: Row, paymentId: string, paidPaise: numbe
     throw new HttpError(409, "The paid amount does not match the order. We will check it and contact you.");
   }
 
-  const { data: result, error } = await admin.rpc("razorpay_mark_paid", { p_order_id: order.id, p_payment_id: paymentId });
+  const { data: settlement, error } = await admin.rpc("settle_razorpay_payment", { p_order_id: order.id, p_payment_id: paymentId, p_amount_paise: paidPaise });
+  const result = settlement?.state;
   if (error) {
-    console.error("razorpay_mark_paid failed", error);
+    console.error("Payment settlement failed", error?.code);
     throw new HttpError(500, "Could not record the payment");
   }
 
   if (result === "already") return "already";
+  if (result === "legacy_refunded") return "refund_review";
 
   if (result === "paid" || result === "reopened") {
     background(async () => {
-      // Cart: a normal order empties the bought items from the cart now (not at order time), a "Buy Now" order leaves the cart alone.
-      if (!order.buy_now) {
-        const ids = (order.items || []).map((i: Row) => i.variant_id).filter(Boolean);
-        if (ids.length) await admin.from("cart_items").delete().eq("user_id", order.user_id).in("variant_id", ids);
-      }
       await Promise.allSettled([
         sendMail(
           order.email,
@@ -204,53 +201,55 @@ async function settle(admin: Db, order: Row, paymentId: string, paidPaise: numbe
     return result === "reopened" ? "reopened" : "paid";
   }
 
-  if (result === "no_stock" || result === "duplicate_payment") {
-    // Money arrived but we cannot honour it (items sold meanwhile / paid twice): give it back automatically.
-    const wholeOrderLost = result === "no_stock";
-    background(async () => {
-      let refundOk = false;
-      try {
-        await rzp(`/payments/${paymentId}/refund`, "POST", {
-          speed: "normal",
-          notes: { reason: wholeOrderLost ? "Items sold out before payment arrived" : "Duplicate payment", order_number: order.order_number },
-        });
-        refundOk = true;
-      } catch (e) {
-        console.error("auto refund failed", e);
-      }
-      if (refundOk && wholeOrderLost) {
-        await admin.from("orders").update({ payment_status: "refunded", razorpay_payment_id: paymentId }).eq("id", order.id);
-      }
-      await Promise.allSettled([
-        refundOk
-          ? sendMail(
-              order.email,
-              `Refund initiated — Order ${order.order_number}`,
-              `<div style="font-family:sans-serif;max-width:480px;margin:0 auto">
-                <h2 style="color:#7a1730">Refund initiated — Order ${esc(order.order_number)}</h2>
-                <p>Hi ${esc(order.full_name)}, ${
-                  wholeOrderLost
-                    ? "your payment reached us after the payment time was over, and the items had been sold to another customer in the meantime, so we could not keep this order."
-                    : "we received a second payment for the same order."
-                } We have refunded <b>₹${esc(order.total)}</b>. It reaches your account in about 5–7 working days.</p>
-                <p>We are sorry for the trouble. You are welcome to order again on aaraah.in.</p>
-              </div>`
-            )
-          : Promise.resolve(),
-        sendMail(
-          adminMail(),
-          refundOk ? `Auto refund done — ${order.order_number}` : `URGENT: refund FAILED — ${order.order_number}`,
-          `<p>Order <b>${esc(order.order_number)}</b>, payment <b>${esc(paymentId)}</b>, ₹${esc(order.total)}: ${
-            wholeOrderLost ? "paisa late aaya aur stock khatam tha" : "ye dobara (duplicate) payment thi"
-          }. ${refundOk ? "Razorpay se refund apne aap initiate ho gaya." : "<b>Refund apne aap NAHI ho paya. Razorpay dashboard se manually refund karo.</b>"}</p>`,
-          false
-        ),
-      ]);
-    });
-    return "refunded";
+  if (result === "refund_required") {
+    if (settlement.refund_status === "processed") return "refunded";
+    if (settlement.refund_status === "failed") return "refund_review";
+    let refund: Row;
+    try {
+      // Same payment, same key, same body on every retry. No new request is
+      // sent once Razorpay's refund ID is known; fetch its current status.
+      refund = settlement.refund_id
+        ? await rzp(`/refunds/${encodeURIComponent(settlement.refund_id)}`, "GET")
+        : await rzp(`/payments/${encodeURIComponent(paymentId)}/refund`, "POST", {
+            amount: paidPaise, speed: "normal",
+            notes: { reason: settlement.reason, order_number: order.order_number },
+          }, { "X-Refund-Idempotency": `aaraah-refund-${paymentId}` });
+    } catch {
+      // The gateway may have accepted the request even if the response was
+      // lost. Keep the durable intent and ask Razorpay to retry the webhook.
+      background(() => sendMail(adminMail(), `Refund needs reconciliation — ${order.order_number}`,
+        `<p>Check the gateway refund status for order ${esc(order.order_number)} and payment ${esc(paymentId)} before taking any manual action.</p>`, false));
+      throw new HttpError(503, "Payment received. Refund status is being checked. Please do not pay again.");
+    }
+    if (!validRefund(refund, paymentId, paidPaise)) {
+      throw new HttpError(503, "Payment received. Refund status is being checked. Please do not pay again.");
+    }
+    await recordRefund(admin, refund);
+    if (refund.status === "failed") {
+      background(() => sendMail(adminMail(), `Refund failed — ${order.order_number}`,
+        `<p>Check refund ${esc(refund.id)} for order ${esc(order.order_number)} in Razorpay.</p>`, false));
+      return "refund_review";
+    }
+    return refund.status === "processed" ? "refunded" : "refund_pending";
   }
 
   throw new HttpError(404, "Order not found");
+}
+
+function validRefund(refund: Row, paymentId: string, amount?: number): boolean {
+  return typeof refund.id === "string" && refund.id.length > 0 &&
+    refund.payment_id === paymentId && refund.currency === "INR" &&
+    Number.isSafeInteger(Number(refund.amount)) && Number(refund.amount) >= 100 &&
+    (amount === undefined || Number(refund.amount) === amount) &&
+    ["pending", "processed", "failed"].includes(refund.status);
+}
+async function recordRefund(admin: Db, refund: Row) {
+  const { data, error } = await admin.rpc("record_payment_refund", {
+    p_payment_id: refund.payment_id, p_refund_id: refund.id,
+    p_amount_paise: Number(refund.amount), p_status: refund.status,
+  });
+  if (error) throw new HttpError(503, "Refund status could not be saved");
+  return data === true;
 }
 
 // ---------------------------------------------------------------- 1) webhook
@@ -268,10 +267,18 @@ async function handleWebhook(req: Request, signature: string, admin: Db): Promis
     return json({ error: "Bad body" }, 400);
   }
   const event = String(body.event ?? "");
+  if (["refund.created", "refund.processed", "refund.failed"].includes(event)) {
+    const refund = body?.payload?.refund?.entity;
+    if (!refund || !validRefund(refund, String(refund.payment_id ?? ""))) return json({ error: "Invalid refund event" }, 400);
+    const saved = await recordRefund(admin, refund);
+    if (saved && refund.status === "failed") background(() => sendMail(adminMail(), "Automatic refund failed", `<p>Check refund ${esc(refund.id)} for payment ${esc(refund.payment_id)} in Razorpay.</p>`, false));
+    return json({ ok: true, recorded: saved });
+  }
   if (event !== "payment.captured" && event !== "order.paid") return json({ ok: true, ignored: event });
 
   const payment: Row | undefined = body?.payload?.payment?.entity;
   if (!payment?.id || !payment?.order_id) return json({ ok: true, ignored: "no payment" });
+  if (payment.currency !== "INR") return json({ error: "Invalid currency" }, 400);
   if (payment.status && payment.status !== "captured") return json({ ok: true, ignored: `status ${payment.status}` });
 
   try {
@@ -341,6 +348,11 @@ async function handleBrowser(req: Request, admin: Db): Promise<Response> {
     // Ask Razorpay itself: right order, right amount, and really taken (captured).
     let payment = await rzp(`/payments/${encodeURIComponent(paymentId)}`, "GET");
     if (payment.order_id !== rzpOrderId) return json({ error: "This payment does not belong to this order." }, 400);
+    if (payment.currency !== "INR" || Number(payment.amount) !== paise(order.total)) return json({ error: "Payment details do not match this order." }, 409);
+    if (payment.status === "refunded") {
+      // Do not send a paid success message for an already-refunded payment.
+      return json({ status: "refund_review", message: "This payment has a refund record. We will confirm the status with you." });
+    }
     if (payment.status === "authorized") {
       // Account is set to manual capture: take the money now.
       payment = await rzp(`/payments/${encodeURIComponent(paymentId)}/capture`, "POST", { amount: payment.amount, currency: payment.currency || "INR" });
@@ -351,15 +363,9 @@ async function handleBrowser(req: Request, admin: Db): Promise<Response> {
 
     try {
       const outcome = await settle(admin, order, paymentId, Number(payment.amount));
-      if (outcome === "refunded") {
-        return json({
-          status: "refunded",
-          message:
-            order.status === "cancelled"
-              ? "Your payment reached us after the payment time, and the items were sold meanwhile. We are refunding it automatically (5–7 working days)."
-              : "This order was already paid. We are refunding the extra payment automatically (5–7 working days).",
-        });
-      }
+      if (outcome === "refunded") return json({ status: "refunded", message: "Razorpay has processed the refund. Bank credit may take additional time." });
+      if (outcome === "refund_pending") return json({ status: "refund_pending", message: "Razorpay has initiated the refund. It is not yet confirmed as processed." });
+      if (outcome === "refund_review") return json({ status: "refund_review", message: "Your refund needs verification. Please contact us with your order number. Do not pay again." });
       return json({ status: "paid" });
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status);
