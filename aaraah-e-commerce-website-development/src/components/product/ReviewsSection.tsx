@@ -19,18 +19,21 @@ export function Stars({ value, size = 16 }: { value: number; size?: number }) {
 
 /** Loads a product's reviews once; the product page uses the numbers for the rating line and search-result stars. */
 export function useReviews(productId: string | undefined) {
-  const [reviews, setReviews] = useState<Review[]>([]);
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  const [loaded, setLoaded] = useState<{ productId: string; userId: string | null; reviews: Review[] } | null>(null);
+  const reviews = loaded && loaded.productId === productId && loaded.userId === userId ? loaded.reviews : [];
   const [version, setVersion] = useState(0);
   useEffect(() => {
     if (!productId) return;
     let cancelled = false;
-    fetchReviews(productId)
-      .then((r) => !cancelled && setReviews(r))
-      .catch(() => !cancelled && setReviews([]));
+    fetchReviews(productId, !!userId)
+      .then((r) => !cancelled && setLoaded({ productId, userId, reviews: r }))
+      .catch(() => !cancelled && setLoaded({ productId, userId, reviews: [] }));
     return () => {
       cancelled = true;
     };
-  }, [productId, version]);
+  }, [productId, userId, version]);
   const count = reviews.length;
   const average = count ? reviews.reduce((s, r) => s + r.rating, 0) / count : 0;
   return { reviews, count, average, reload: () => setVersion((v) => v + 1) };
@@ -65,8 +68,8 @@ export function ReviewsSection({
 
   // A review is for ONE colour. "mine" = my review of the colour chosen below (or my older review of the whole design).
   const mine = user
-    ? reviews.find((r) => r.user_id === user.id && !!variantId && r.variant_id === variantId) ??
-      reviews.find((r) => r.user_id === user.id && !r.variant_id)
+    ? reviews.find((r) => r.is_mine === true && !!variantId && r.variant_id === variantId) ??
+      reviews.find((r) => r.is_mine === true && !r.variant_id)
     : undefined;
 
   useEffect(() => {

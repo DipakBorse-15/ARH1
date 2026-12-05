@@ -9,20 +9,29 @@ export interface Review {
   body: string;
   status: "published" | "hidden";
   created_at: string;
-  user_id?: string;
+  is_mine?: boolean;
   variant_id?: string | null;
 }
 
-export async function fetchReviews(productId: string): Promise<Review[]> {
+const REVIEW_FIELDS = "id, product_id, variant_id, reviewer_name, rating, title, body, status, created_at";
+
+export async function fetchReviews(productId: string, signedIn = false): Promise<Review[]> {
   const { data, error } = await supabase
     .from("reviews")
-    .select("id, product_id, user_id, variant_id, reviewer_name, rating, title, body, status, created_at")
+    .select(REVIEW_FIELDS)
     .eq("product_id", productId)
     .eq("status", "published")
     .order("created_at", { ascending: false })
     .limit(100);
   if (error) throw error;
-  return (data || []) as Review[];
+  const rows = (data || []) as Review[];
+  if (!signedIn) return rows;
+  // The RPC returns only the current user's own review IDs. If it is not yet
+  // deployed, public reviews still load; no account identifiers are requested.
+  const { data: own, error: ownError } = await supabase.rpc("my_published_review_ids", { p_product_id: productId });
+  if (ownError || !Array.isArray(own)) return rows;
+  const ids = new Set(own.map((r: { review_id: string }) => r.review_id));
+  return rows.map((r) => ({ ...r, is_mine: ids.has(r.id) }));
 }
 
 export async function canReview(productId: string): Promise<boolean> {
@@ -53,7 +62,7 @@ export async function submitReview(productId: string, rating: number, title: str
 export async function fetchAllReviewsAdmin(): Promise<(Review & { product?: { name: string; slug: string } | null })[]> {
   const { data, error } = await supabase
     .from("reviews")
-    .select("*, product:products(name, slug)")
+    .select(`${REVIEW_FIELDS}, product:products(name, slug)`)
     .order("created_at", { ascending: false })
     .limit(500);
   if (error) throw error;

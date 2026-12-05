@@ -165,3 +165,26 @@ test("similar products group variations and prefer available representative",()=
   const all=[p("a",[v("current")]),p("b",[v("unavailable",{stock_quantity:0,is_available:false,sort_order:0}),v("available",{sort_order:1})])];
   assert.deepEqual(rankSimilarVariants(all,"current").map(x=>x.variant.id),["available"]);
 });
+
+test("public reviews request no account IDs; ownership uses authenticated helper", async () => {
+  const calls = [];
+  const rows = [{id:"r1",rating:5},{id:"r2",rating:4}];
+  const db = fakeDB(() => ({data:rows}));
+  db.rpc = async (name, args) => { calls.push({name,args}); return {data:[{review_id:"r2"}]}; };
+  const svc=load("services/reviews.ts",db);
+  const guest=await svc.fetchReviews("p");
+  assert.equal(calls.length,0);
+  assert.deepEqual(guest,rows);
+  const member=await svc.fetchReviews("p",true);
+  assert.equal(calls[0].name,"my_published_review_ids");
+  assert.deepEqual(member.map(r=>r.is_mine),[false,true]);
+  assert.ok(db.calls.every(c=>!c.columns.includes("user_id")));
+});
+test("reviews continue to display before helper deployment; admin projection is explicit", async () => {
+  const db=fakeDB(()=>({data:[{id:"r"}]}));
+  db.rpc=async()=>({error:{code:"PGRST202"}});
+  const svc=load("services/reviews.ts",db);
+  assert.deepEqual(await svc.fetchReviews("p",true),[{id:"r"}]);
+  await svc.fetchAllReviewsAdmin();
+  assert.ok(db.calls.every(c=>!c.columns.includes("user_id")&&!c.columns.includes("*")));
+});
