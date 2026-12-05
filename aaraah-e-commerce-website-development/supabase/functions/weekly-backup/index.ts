@@ -6,7 +6,7 @@
 // website, and nobody has to remember anything.
 //
 // The email has 3 attachments:
-//   1. aaraah-backup-DATE.json.gz  - EVERYTHING, exactly as stored (used to restore; ask Claude)
+//   1. aaraah-backup-DATE.json.gz  - logical shop snapshot; excludes credentials and files
 //   2. orders-DATE.csv             - all orders, opens in Excel
 //   3. stock-and-prices-DATE.csv   - every colour/SKU: price, selling price, stock, active (opens in Excel)
 //
@@ -75,10 +75,23 @@ Deno.serve(async (req) => {
 
     const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
 
-    // 1) Read every table (page by page: the API returns at most 1000 rows per request).
-    const data: Record<string, Row[]> = {};
+    // Prefer one consistent database snapshot. If unavailable, retain the older export as explicitly incomplete.
+    let data: Record<string, Row[]> = {};
     const problems: string[] = [];
     const startedAt = new Date().toISOString();
+    let snapshotAt: string | null = null;
+    const required = [...TABLES, "auth_users"];
+    try {
+      const { data: snapshot, error } = await admin.rpc("shop_backup_snapshot");
+      if (error || snapshot?.state !== "complete" || typeof snapshot.snapshot_at !== "string" ||
+          !required.every(t => Array.isArray(snapshot.tables?.[t]))) throw new Error("Snapshot unavailable");
+      // Use only the existing allowlist, even if the RPC changes in the future.
+      data = Object.fromEntries(required.map(t => [t,snapshot.tables[t]]));
+      snapshotAt = snapshot.snapshot_at;
+    } catch {
+      problems.push("Consistent snapshot unavailable; fallback export is not a point-in-time snapshot");
+    }
+    if (!snapshotAt) {
     for (const table of TABLES) {
       try {
         data[table] = await readTable(admin, table);
@@ -112,13 +125,14 @@ Deno.serve(async (req) => {
       problems.push("auth users: read incomplete");
     }
     data["auth_users"] = authUsers;
+    }
 
     // 3) Who receives it: ONLY the shop mailbox (aaraah.in@gmail.com). Optional secret BACKUP_NOTIFY_EMAIL overrides it.
     const recipients: string[] = [Deno.env.get("BACKUP_NOTIFY_EMAIL") || "aaraah.in@gmail.com"];
 
     // 4) Build the 3 files.
     const day = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10); // IST date
-    const jsonBytes = new TextEncoder().encode(JSON.stringify({ made_at: new Date().toISOString(), started_at: startedAt, complete: problems.length === 0, consistency: "multi-query-logical-export", problems, tables: data }));
+    const jsonBytes = new TextEncoder().encode(JSON.stringify({ made_at: new Date().toISOString(), started_at: startedAt, complete: problems.length === 0, snapshot_at: snapshotAt, consistency: snapshotAt ? "single-statement-logical-snapshot" : "multi-query-logical-export", problems, tables: data }));
     const gz = await gzip(jsonBytes);
     const ordersCsv = toCsv(
       data["orders"].map((o) => ({
@@ -183,7 +197,7 @@ Deno.serve(async (req) => {
           <li><b>stock-and-prices-${day}.csv</b> — har colour/SKU ka price aur stock (Excel me khulta hai).</li>
         </ul>
         <p style="color:#78716c;font-size:13px">Isme product photos ki files aur customers ke passwords nahi hote (photos Supabase Storage me rehti hain).</p>
-        <p>Not a point-in-time database snapshot. Photo files, password hashes and MFA credentials are not included. Keep this backup private.</p>
+        <p>${snapshotAt ? "Shop tables and limited Auth identity metadata share one logical database snapshot." : "Not a point-in-time database snapshot."} This is not a full database or platform backup. Photo files, password hashes and MFA credentials are not included. Keep this backup private.</p>
         ${problems.length ? `<p style="color:#b91c1c"><b>Incomplete export:</b><br>${problems.map(esc).join("<br>")}</p>` : ""}
         <table style="font-size:13px;color:#57534e;border-collapse:collapse">${counts}</table>
       </div>`;

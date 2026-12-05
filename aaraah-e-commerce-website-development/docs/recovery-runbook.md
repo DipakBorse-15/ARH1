@@ -5,7 +5,7 @@ Status: planning document, not a completed recovery drill. Never restore onto pr
 ## Current recovery coverage
 
 - GitHub: application source and numbered database migrations. Historical schema snapshot is reference material; never execute it wholesale against production.
-- Weekly backup: emailed logical JSON and CSV export. A complete flag describes table enumeration, not a consistent point-in-time snapshot. The archive does not include password hashes, MFA secrets, storage file contents or all platform configuration. A successful email does not establish restorability.
+- Weekly backup: emailed logical JSON and CSV export. Migration 0060 and its matching Edge deployment provide a consistent single-statement logical snapshot of the allowlisted shop tables and limited Auth metadata. If unavailable, the fallback export is explicitly incomplete. Neither is a full physical database or platform backup. The archive does not include password hashes, MFA secrets, storage file contents or all platform configuration. A successful email does not establish restorability.
 - Photo ZIP: currently referenced originals, thumbnails and configured storefront artwork. Inspect backup-status.json and photos-list.csv. An incomplete ZIP is not sufficient for recovery. Historical order-only images and unmatched storage objects require a separate backup.
 - Payment gateway: independent system of record. Never replay a real charge or refund as part of a restore.
 
@@ -31,7 +31,7 @@ Owner should preserve evidence and backups, stop affected write paths if necessa
 
 ## Open decisions
 
-- Consistent database snapshot/managed backup method, frequency and retention.
+- Full database/platform backup method, frequency and retention beyond the bounded logical snapshot.
 - Protected offsite copy of all required storage assets and configuration inventory.
 - Whether the destructive Reset all orders feature should be disabled in production, or redesigned with independently verified step-up authorization and a recovery prerequisite.
 - Server-side analytics delivery and consent policy (no secrets in repository).
