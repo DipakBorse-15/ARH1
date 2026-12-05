@@ -20,30 +20,29 @@ function boot(name, handler) {
 }
 const payload={items:[{variant_id:"v1",quantity:1}],full_name:"Test Customer",mobile:"9999999999",email:"test@example.test",address_line1:"Test address",city:"Surat",state:"Gujarat",pincode:"395001",payment_method:"razorpay"};
 const has=(q,op,col)=>q.ops.some(a=>a[0]===op&&(col===undefined||a[1]===col));
-const recent=(q)=>q.ops.some(a=>a[0]==="select"&&String(a[1]).includes("order_number"));
-test("checkout rejects failed recent order verification before any writes",async()=>{
- const app=boot("create-order",q=>recent(q)?{error:{code:"TEST"},data:null}:{data:[]});
+test("checkout rejects failed atomic reservation without writes or gateway calls",async()=>{
+ const app=boot("create-order",q=>({error:{code:"TEST"},data:null}));
  const r=await app.invoke(payload);assert.equal(r.status,503);
- assert.ok(app.calls.every(q=>!has(q,"insert")&&!has(q,"update")&&!has(q,"delete")));
+ assert.equal(app.calls.length,1);
+ assert.equal(app.calls[0].ops[0][0],"reserve_checkout_order");
 });
-test("checkout rejects failed rate verification before any writes",async()=>{
- const app=boot("create-order",q=>recent(q)?{data:[]}:{error:{code:"TEST"},data:null});
- const r=await app.invoke(payload);assert.equal(r.status,503);
- assert.ok(app.calls.every(q=>!has(q,"insert")&&!has(q,"update")&&!has(q,"delete")));
- const q=app.calls.find(recent);
- assert.ok(q.ops.some(a=>a[0]==="eq"&&a[1]==="buy_now"&&a[2]===false));
- assert.ok(q.ops.some(a=>a[0]==="eq"&&a[1]==="payment_method"&&a[2]==="razorpay"));
+test("pending checkout without gateway ID does not reserve again",async()=>{
+ const app=boot("create-order",q=>({data:{state:"preparing"}}));
+ assert.equal((await app.invoke({...payload,buy_now:true})).status,409);
+ assert.equal(app.calls[0].ops[0][1].p_payload.buy_now,true);
+ assert.equal(app.calls.length,1);
 });
-test("pending checkout without a gateway ID never starts a second reservation",async()=>{
- const app=boot("create-order",q=>recent(q)?{data:[{id:"o1",items:payload.items,coupon_code:null,razorpay_order_id:null}]}:{data:[]});
- const r=await app.invoke({...payload,buy_now:true});assert.equal(r.status,409);
- assert.ok(app.calls.every(q=>!has(q,"insert")&&!has(q,"update")&&!has(q,"delete")));
- assert.ok(app.calls.find(recent).ops.some(a=>a[0]==="eq"&&a[1]==="buy_now"&&a[2]===true));
+test("existing linked checkout returns without creating a new payment",async()=>{
+ const app=boot("create-order",q=>({data:{state:"existing",id:"o1",order_number:"A1",total:123,razorpay_order_id:"test"}}));
+ const r=await app.invoke(payload);assert.equal(r.status,200);assert.equal(r.body.order_id,"o1");
+ assert.equal(app.calls.length,1);
 });
-test("checkout stops when previous order cancellation cannot be confirmed",async()=>{
- const app=boot("create-order",q=>has(q,"update")?{error:{code:"TEST"}}:{data:[]});
- const r=await app.invoke(payload);assert.equal(r.status,503);
- assert.ok(app.calls.every(q=>q.table==="orders"));
+test("atomic reservation rate limit and coupon failures stop the request",async()=>{
+ const limited=boot("create-order",q=>({data:{state:"rate_limited"}}));
+ assert.equal((await limited.invoke(payload)).status,429);
+ const refused=boot("create-order",q=>({error:{code:"P0001",message:"This coupon cannot be used"}}));
+ const r=await refused.invoke({...payload,coupon_code:"SAVE"});assert.equal(r.status,409);
+ assert.equal(r.body.error,"This coupon cannot be used");assert.equal(refused.calls.length,1);
 });
 test("both order handlers reject unsupported methods",async()=>{
  for(const name of ["create-order","cancel-order"]){const app=boot(name,()=>{throw Error("No DB calls expected")});assert.equal((await app.invoke({},"GET")).status,405);assert.equal(app.calls.length,0)}
@@ -62,32 +61,3 @@ test("cancellation uses status and payment status compare-and-set",async()=>{
  const update=app.calls.find(q=>has(q,"update"));
  assert.ok(update.ops.some(a=>a[0]==="eq"&&a[1]==="payment_status"&&a[2]==="pending"));
 });
-function couponMock(q, mode) {
- if(q.table==="orders"){
-   if(recent(q))return {data:[]};
-   if(has(q,"insert"))return {data:{id:"order1"}};
-   return {data:[]};
- }
- if(q.table==="product_variants")return {data:[{id:"v1",sku:"S1",price:100,active:true,is_available:true,stock_quantity:3,products:{name:"Sample",active:true,category_id:null}}]};
- if(q.table==="rpc"){
-   if(q.ops[0][0]==="compute_coupon")return {data:[{coupon_id:"c1",code:"SAVE",discount:10}]};
-   if(q.ops[0][0]==="generate_order_number")return {data:"ORDER1"};
-   throw Error("Stock must not be reserved for unverifiable coupon");
- }
- if(q.table==="order_items")return {data:[]};
- if(q.table==="coupon_redemptions"){
-   if(has(q,"insert"))return {data:[]};
-   return {count:null,error:{code:"TEST"}};
- }
- if(q.table==="coupons")return mode==="limits"?{error:{code:"TEST"}}:{data:{active:true,usage_limit:5,per_user_limit:1}};
- throw Error("Unexpected table "+q.table);
-}
-for(const mode of ["limits","count"]){
- test("unverifiable coupon "+mode+" fails closed before stock reservation",async()=>{
-   const app=boot("create-order",q=>couponMock(q,mode));
-   const r=await app.invoke({...payload,coupon_code:"SAVE"});
-   assert.equal(r.status,503);
-   assert.ok(app.calls.some(q=>q.table==="orders"&&has(q,"delete")));
-   assert.ok(!app.calls.some(q=>q.table==="rpc"&&q.ops[0][0]==="decrement_variant_stock"));
- });
-}
