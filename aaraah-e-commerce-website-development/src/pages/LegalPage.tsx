@@ -114,7 +114,7 @@ const DOCS: Record<DocKey, Doc> = {
       {
         heading: "Payments",
         body: [
-          "Payments are made by UPI directly to our account and/or through our payment gateway partner (such as Razorpay), which may offer UPI, cards, net banking and wallets.",
+          "Online payments are processed through Razorpay. The payment window shows the available methods, which may include UPI, cards, net banking and wallets.",
           "Card, UPI PIN and bank login details are entered only on the payment partner's secure page. We do not see or store them. We keep only your order amount, payment status and payment reference (such as UTR or transaction ID).",
         ],
       },
@@ -165,7 +165,7 @@ const DOCS: Record<DocKey, Doc> = {
       {
         heading: "Orders and payment",
         body: [
-          "An order is confirmed only after we receive and verify your payment. Payment is accepted by UPI and, where shown at checkout, through our payment gateway partner (such as Razorpay). Cash on Delivery is not available at this time.",
+          "An order is confirmed only after we receive and verify your payment. Online payments are processed through Razorpay using the methods shown at checkout. Cash on Delivery is not available at this time.",
           "Payments are processed by the payment partner under its own terms. If a payment fails, any amount debited is returned by your bank or by us as described in our Cancellation & Refund Policy.",
           "You may also contact us on WhatsApp to place an order; such orders follow the same policies.",
         ],

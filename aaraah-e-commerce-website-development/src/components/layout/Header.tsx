@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { siteConfig } from "@/config/site";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
@@ -30,6 +30,7 @@ function ensureMenuFont() {
 const MENU_FONT = { fontFamily: '"Cinzel", Georgia, serif' };
 
 export function Header() {
+  const menuButton = useRef<HTMLButtonElement>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -44,6 +45,18 @@ export function Header() {
   useEffect(() => {
     ensureMenuFont();
   }, []);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    function dismiss(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMobileOpen(false);
+        menuButton.current?.focus();
+      }
+    }
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [mobileOpen]);
 
   const categoryLinks = categories.map((c) => ({ label: c.name.toUpperCase(), to: categoryHref(c.slug) }));
   const collectionLinks = navCollections.map((c) => ({ label: c.name.toUpperCase(), to: `/collection/${c.slug}` }));
@@ -63,7 +76,14 @@ export function Header() {
   return (
     <header className="sticky top-0 z-40 border-b border-stone-200 bg-white">
       <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-1.5 sm:px-6 md:py-0.5">
-        <button className="min-[1120px]:hidden" aria-label="Open menu" onClick={() => setMobileOpen((o) => !o)}>
+        <button
+          ref={menuButton}
+          className="min-[1120px]:hidden"
+          aria-label={mobileOpen ? "Close menu" : "Open menu"}
+          aria-expanded={mobileOpen}
+          aria-controls={mobileOpen ? "mobile-navigation" : undefined}
+          onClick={() => setMobileOpen((o) => !o)}
+        >
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M3 6h18M3 12h18M3 18h18" strokeLinecap="round" />
           </svg>
@@ -166,7 +186,7 @@ export function Header() {
       )}
 
       {mobileOpen && (
-        <div className="border-t border-stone-200 bg-white px-4 py-4 min-[1120px]:hidden">
+        <div id="mobile-navigation" className="border-t border-stone-200 bg-white px-4 py-4 min-[1120px]:hidden">
           <form onSubmit={submitSearch} className="mb-4 flex">
             <input
               type="search"

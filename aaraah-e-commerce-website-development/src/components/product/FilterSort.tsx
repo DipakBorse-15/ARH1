@@ -2,10 +2,10 @@ import type { ProductFilters } from "@/services/products";
 
 const PRICE_RANGES: { label: string; min?: number; max?: number }[] = [
   { label: "All prices" },
-  { label: "Under ₹1,000", max: 999 },
-  { label: "₹1,000 – ₹3,000", min: 1000, max: 3000 },
-  { label: "₹3,000 – ₹5,000", min: 3000, max: 5000 },
-  { label: "Above ₹5,000", min: 5000 },
+  { label: "Under ₹1,000", max: 999.99 },
+  { label: "₹1,000 to under ₹3,000", min: 1000, max: 2999.99 },
+  { label: "₹3,000 to under ₹5,000", min: 3000, max: 4999.99 },
+  { label: "₹5,000 and above", min: 5000 },
 ];
 
 export function FilterPanel({
@@ -30,6 +30,7 @@ export function FilterPanel({
             return (
               <button
                 key={r.label}
+                aria-pressed={isActive}
                 onClick={() => onChange({ ...filters, minPrice: r.min, maxPrice: r.max, page: 1 })}
                 className={`block w-full rounded-md px-2 py-1.5 text-left text-sm transition ${
                   isActive ? "bg-rose-900 text-white" : "text-stone-600 hover:bg-stone-100"
@@ -47,6 +48,7 @@ export function FilterPanel({
           <h3 className="mb-2 text-sm font-semibold text-stone-900">Colour</h3>
           <div className="flex flex-wrap gap-2">
             <button
+              aria-pressed={!filters.color}
               onClick={() => onChange({ ...filters, color: undefined, page: 1 })}
               className={`rounded-full border px-3 py-1 text-xs ${
                 !filters.color ? "border-rose-900 bg-rose-900 text-white" : "border-stone-300 text-stone-600"
@@ -57,6 +59,7 @@ export function FilterPanel({
             {availableColors.map((c) => (
               <button
                 key={c}
+                aria-pressed={filters.color === c}
                 onClick={() => onChange({ ...filters, color: c, page: 1 })}
                 className={`rounded-full border px-3 py-1 text-xs ${
                   filters.color === c ? "border-rose-900 bg-rose-900 text-white" : "border-stone-300 text-stone-600"
@@ -74,6 +77,7 @@ export function FilterPanel({
           <h3 className="mb-2 text-sm font-semibold text-stone-900">Size</h3>
           <div className="flex flex-wrap gap-2">
             <button
+              aria-pressed={!filters.size}
               onClick={() => onChange({ ...filters, size: undefined, page: 1 })}
               className={`rounded-full border px-3 py-1 text-xs ${
                 !filters.size ? "border-rose-900 bg-rose-900 text-white" : "border-stone-300 text-stone-600"
@@ -84,6 +88,7 @@ export function FilterPanel({
             {availableSizes.map((sz) => (
               <button
                 key={sz}
+                aria-pressed={filters.size === sz}
                 onClick={() => onChange({ ...filters, size: sz, page: 1 })}
                 className={`rounded-full border px-3 py-1 text-xs ${
                   filters.size === sz ? "border-rose-900 bg-rose-900 text-white" : "border-stone-300 text-stone-600"
