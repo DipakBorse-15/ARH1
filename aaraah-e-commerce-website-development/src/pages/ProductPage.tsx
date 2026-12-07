@@ -91,7 +91,7 @@ export default function ProductPage() {
       setProduct(data);
       const activeVariants = data.variants.filter((v) => v.active);
       const requested = searchParams.get("variant");
-      const match = requested ? activeVariants.find((v) => colorSlug(v.color) === colorSlug(requested)) : null;
+      const match = requested ? activeVariants.find((v) => v.sku === requested) || activeVariants.find((v) => colorSlug(v.color) === colorSlug(requested)) : null;
       const initialVariant = match || activeVariants[0] || null;
       setSelectedVariant(initialVariant);
       setQuantity(1);
@@ -109,7 +109,7 @@ export default function ProductPage() {
   const variantParam = searchParams.get("variant");
   useEffect(() => {
     if (!product || !variantParam) return;
-    const match = product.variants.find((v) => v.active && colorSlug(v.color) === colorSlug(variantParam));
+    const match = product.variants.find((v) => v.active && v.sku === variantParam) || product.variants.find((v) => v.active && colorSlug(v.color) === colorSlug(variantParam));
     if (match && match.id !== selectedVariant?.id) {
       setSelectedVariant(match);
       setQuantity(1);
@@ -141,7 +141,7 @@ export default function ProductPage() {
     setQuantity(1);
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      next.set("variant", colorSlug(v.color));
+      next.set("variant", v.sku);
       return next;
     }, { replace: true });
   }

@@ -9,18 +9,8 @@ export function PriceDisplay({ variant, size = "md" }: { variant: ProductVariant
   const hasSale = variant.sale_price != null && variant.sale_price < variant.price;
   const sellingPrice = hasSale ? (variant.sale_price as number) : variant.price;
 
-  // The listing sheet can supply an exact discount % / amount (data-entry controlled,
-  // e.g. rounded for marketing). Prefer that; fall back to the computed value.
-  const discountPercent = hasSale
-    ? variant.discount_percent != null
-      ? Math.round(variant.discount_percent * 100)
-      : Math.round(((variant.price - sellingPrice) / variant.price) * 100)
-    : 0;
-  const savedAmount = hasSale
-    ? variant.discount_amount != null
-      ? variant.discount_amount
-      : variant.price - sellingPrice
-    : 0;
+  const savedAmount = variant.price - sellingPrice;
+  const discountPercent = hasSale ? Math.round(100 * savedAmount / variant.price) : 0;
 
   const priceClass = size === "lg" ? "text-2xl md:text-3xl" : size === "sm" ? "text-sm" : "text-lg";
   const mrpClass = size === "lg" ? "text-base" : "text-xs";

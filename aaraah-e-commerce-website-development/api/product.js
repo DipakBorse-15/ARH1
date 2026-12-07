@@ -44,7 +44,7 @@ export default async function handler(req, res) {
 
   let product;
   try {
-    const select = "name,slug,brand,description,category:categories(name),variants:product_variants(color,fabric_type,work_type,work_pattern,best_for,included_components,price,sale_price,stock_quantity,is_available,active,sort_order,images:product_images(url,sort_order))";
+    const select = "name,slug,brand,description,category:categories(name),variants:product_variants(sku,color,fabric_type,work_type,work_pattern,best_for,included_components,price,sale_price,stock_quantity,is_available,active,sort_order,images:product_images(url,sort_order))";
     const r = await fetch(
       `${base}/rest/v1/products?select=${encodeURIComponent(select)}&slug=eq.${encodeURIComponent(slug)}&active=eq.true&limit=1`,
       { headers: sbHeaders(key) }
@@ -76,7 +76,7 @@ export default async function handler(req, res) {
   const variants = (product.variants || [])
     .filter((v) => v.active)
     .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-  const v = (variantParam && variants.find((x) => colorSlug(x.color) === colorSlug(variantParam))) || variants[0];
+  const v = (variantParam && variants.find((x) => x.sku === variantParam) || variantParam && variants.find((x) => colorSlug(x.color) === colorSlug(variantParam))) || variants[0];
   const images = ((v && v.images) || []).slice().sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
   const image = images[0] && images[0].url;
   const price = v ? (v.sale_price != null && v.sale_price < v.price ? v.sale_price : v.price) : null;
@@ -87,7 +87,7 @@ export default async function handler(req, res) {
   const core = variantSeoTitle(product, seoVariant);
   const title = /aaraah/i.test(core) ? core : `${core} | AARAAH`;
   const description = variantSeoDescription(product, seoVariant);
-  const url = `${SITE}/products/${encodeURIComponent(product.slug)}${v && v.color ? `?variant=${encodeURIComponent(colorSlug(v.color))}` : ""}`;
+  const url = `${SITE}/products/${encodeURIComponent(product.slug)}${v && v.sku ? `?variant=${encodeURIComponent(v.sku)}` : ""}`;
 
   const jsonLd = {
     "@context": "https://schema.org",

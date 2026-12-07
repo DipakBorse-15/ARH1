@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { SEO } from "@/components/ui/SEO";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useAuth } from "@/contexts/AuthContext";
@@ -7,6 +7,7 @@ import { newPasswordError, NEW_PASSWORD_HINT } from "@/lib/authPolicy";
 import { normalizeMobile } from "@/lib/validators";
 
 export default function RegisterPage() {
+  const { state } = useLocation();
   const { signUp } = useAuth();
 
   const [fullName, setFullName] = useState("");
@@ -31,7 +32,14 @@ export default function RegisterPage() {
       return;
     }
     setLoading(true);
-    const { error } = await signUp(email, password, fullName, cleanMobile);
+    const checkout = state?.from === "/checkout" ? new URLSearchParams({ resume: "checkout" }) : undefined;
+    const item = state?.directItem;
+    if (checkout && item) {
+      checkout.set("product", item.product.slug);
+      checkout.set("sku", item.variant.sku);
+      checkout.set("quantity", String(item.quantity));
+    }
+    const { error } = await signUp(email, password, fullName, cleanMobile, checkout);
     setLoading(false);
     if (error) {
       setError(error);
@@ -100,7 +108,7 @@ export default function RegisterPage() {
       )}
       <p className="mt-4 text-center text-sm text-stone-500">
         Already have an account?{" "}
-        <Link to="/login" className="font-medium text-rose-900 hover:underline">
+        <Link to="/login" state={state} className="font-medium text-rose-900 hover:underline">
           Sign in
         </Link>
       </p>

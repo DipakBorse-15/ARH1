@@ -1,7 +1,6 @@
 // Google Merchant Center product feed (free listings), built live from the
 // database. One item per active colour of every active parent. Served at /feed.xml (hostinger/server.js).
 // Merchant Center reads this web address on a schedule; nothing has to be uploaded by hand.
-import { colorSlug } from "./_lib/seoText.js";
 import { sbHeaders } from "./_lib/sbHeaders.js";
 
 const SITE = "https://aaraah.in";
@@ -68,7 +67,7 @@ export default async function handler(req, res) {
     const color = clean(v.color);
     const title = clean(`${p.name}${color ? ` - ${color}` : ""}`).slice(0, 150);
     const description = clean(v.description || p.description || `${p.name}${color ? ` in ${color}` : ""} by ${p.brand || "AARAAH"}.`).slice(0, 4900);
-    const link = `${SITE}/products/${encodeURIComponent(p.slug)}${color ? `?variant=${encodeURIComponent(colorSlug(color))}` : ""}`;
+    const link = `${SITE}/products/${encodeURIComponent(p.slug)}?variant=${encodeURIComponent(v.sku)}`;
     const onSale = v.sale_price != null && Number(v.sale_price) > 0 && Number(v.sale_price) < Number(v.price);
     const inStock = v.is_available && v.stock_quantity > 0;
     const category = googleCategory(p.category);

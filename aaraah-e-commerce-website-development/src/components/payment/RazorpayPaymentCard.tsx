@@ -35,7 +35,7 @@ export function RazorpayPaymentCard({
   const autoTried = useRef(false);
   const prefetchedUsed = useRef(false);
 
-  const visible = order.payment_method === "razorpay" && order.payment_status !== "paid" && order.status !== "cancelled";
+  const visible = order.payment_method === "razorpay" && order.payment_status !== "paid" && order.payment_status !== "refunded" && order.status !== "cancelled";
   const deadline = razorpayExpiryAt(order.created_at);
   const deadlineText = deadline.toLocaleString("en-IN", { hour: "numeric", minute: "2-digit" });
   const timeOver = Date.now() > deadline.getTime();

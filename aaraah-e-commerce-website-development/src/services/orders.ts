@@ -289,12 +289,6 @@ export async function deleteOrderAdmin(orderId: string, code: string): Promise<v
   if (error) throw new Error(rpcMessage(error));
 }
 
-/** Admin: delete ALL orders and restart the dashboard numbers from zero. */
-export async function resetOrdersAdmin(confirmText: string): Promise<void> {
-  const { error } = await supabase.rpc("admin_reset_orders", { p_confirm: confirmText });
-  if (error) throw new Error(rpcMessage(error));
-}
-
 export interface ShippingInput {
   courier_name: string;
   tracking_number: string;

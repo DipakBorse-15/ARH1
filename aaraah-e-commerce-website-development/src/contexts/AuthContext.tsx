@@ -16,7 +16,7 @@ interface AuthContextValue {
   mfaRequired: boolean;
   refreshMfa: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<{ error?: string }>;
-  signUp: (email: string, password: string, fullName: string, mobile: string) => Promise<{ error?: string }>;
+  signUp: (email: string, password: string, fullName: string, mobile: string, checkout?: URLSearchParams) => Promise<{ error?: string }>;
   requestPasswordReset: (email: string) => Promise<{ error?: string }>;
   updatePassword: (newPassword: string) => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
@@ -127,14 +127,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: error?.message };
   }
 
-  async function signUp(email: string, password: string, fullName: string, mobile: string) {
+  async function signUp(email: string, password: string, fullName: string, mobile: string, checkout?: URLSearchParams) {
     const policyError = newPasswordError(password);
     if (policyError) return { error: policyError };
     // Explicit redirect: don't rely on Supabase's dashboard "Site URL" being
     // correct — build it from where the app is actually running right now.
     const base = siteConfig.basePath === "/" ? "" : siteConfig.basePath.replace(/\/$/, "");
     // After confirming, land on My Account (already signed in) with a welcome note.
-    const emailRedirectTo = `${window.location.origin}${base}/account?verified=1`;
+    const emailRedirectTo = `${window.location.origin}${base}/account?verified=1${checkout ? "&" + checkout.toString() : ""}`;
 
     const { data, error } = await supabase.auth.signUp({
       email,

@@ -33,7 +33,7 @@ export function UpiPaymentCard({ order, onSubmitted }: { order: Order; onSubmitt
     };
   }, [upiLink]);
 
-  if (order.payment_method !== "upi" || order.payment_status === "paid" || order.status === "cancelled") return null;
+  if (order.payment_method !== "upi" || order.payment_status === "paid" || order.payment_status === "refunded" || order.status === "cancelled") return null;
 
   const deadline = unpaidExpiryAt(order.created_at);
   const deadlineText = deadline.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });

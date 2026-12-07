@@ -1,11 +1,13 @@
-import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { SEO } from "@/components/ui/SEO";
 import { AccountNav } from "@/components/account/AccountNav";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
 import { supabase, friendlyError } from "@/lib/supabase";
 import { normalizeMobile } from "@/lib/validators";
+
+import { fetchProductBySlug } from "@/services/products";
 
 export default function AccountPage() {
   const { user, profile, refreshProfile, signOut } = useAuth();
@@ -15,6 +17,37 @@ export default function AccountPage() {
   const [saving, setSaving] = useState(false);
   const [searchParams] = useSearchParams();
   const justVerified = searchParams.get("verified") === "1";
+
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (!user || !justVerified || searchParams.get("resume") !== "checkout") return;
+    const slug = searchParams.get("product");
+    if (!slug) {
+      navigate("/checkout", { replace: true });
+      return;
+    }
+    let current = true;
+    const sku = searchParams.get("sku");
+    const quantity = Number(searchParams.get("quantity"));
+    const fallback = "/products/" + encodeURIComponent(slug) + "?variant=" + encodeURIComponent(sku || "");
+    async function resume(productSlug: string) {
+      try {
+        const product = await fetchProductBySlug(productSlug);
+        if (!current) return;
+        const variant = product?.variants.find((v) => v.active && v.sku === sku);
+        if (variant?.is_available && Number.isInteger(quantity) && quantity >= 1 && quantity <= Math.min(20, variant.stock_quantity)) {
+          navigate("/checkout", { replace: true, state: { directItem: { product, variant, variant_id: variant.id, quantity } } });
+          return;
+        }
+      } catch {
+        if (!current) return;
+      }
+      show("Please review this product before continuing to checkout.", "info");
+      navigate(fallback, { replace: true });
+    }
+    void resume(slug);
+    return () => { current = false; };
+  }, [user, justVerified, searchParams, navigate, show]);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();

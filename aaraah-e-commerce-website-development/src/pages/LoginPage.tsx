@@ -65,7 +65,7 @@ export default function LoginPage() {
       </form>
       <p className="mt-4 text-center text-sm text-stone-500">
         New to AARAAH?{" "}
-        <Link to="/register" className="font-medium text-rose-900 hover:underline">
+        <Link to="/register" state={navState} className="font-medium text-rose-900 hover:underline">
           Create an account
         </Link>
       </p>

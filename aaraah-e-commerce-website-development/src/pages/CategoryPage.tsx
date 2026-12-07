@@ -27,6 +27,10 @@ const LEGACY_CATEGORY_SLUGS: Record<string, string> = {
  */
 export default function CategoryPage() {
   const { slug } = useParams();
+  return <CategoryContent key={slug} slug={slug} />;
+}
+
+function CategoryContent({ slug }: { slug: string | undefined }) {
   const [category, setCategory] = useState<Category | null>(null);
   const [slides, setSlides] = useState<HeroSlide[]>([]);
   const [loading, setLoading] = useState(true);

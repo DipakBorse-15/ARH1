@@ -31,6 +31,8 @@ export default function OrderConfirmationPage() {
   if (loading) return <LoadingState label="Loading your order…" />;
   if (error) return <ErrorState message={error} />;
 
+  if (!order) return <ErrorState message="This order could not be found. Open My Orders to check your order history." />;
+
   const shownNumber = order?.order_number || orderNumber;
   const isCancelled = order?.status === "cancelled";
   // Paid orders (or cash-on-delivery, which is confirmed at once) get the thank-you; an unpaid order waits for its payment.
@@ -39,7 +41,12 @@ export default function OrderConfirmationPage() {
   return (
     <div className="mx-auto max-w-2xl px-4 py-16 text-center sm:px-6">
       <SEO title="Your Order" canonicalPath="/order-confirmation" />
-      {isCancelled ? (
+      {order.payment_status === "refunded" ? (
+        <>
+          <h1 className="font-serif text-3xl font-semibold text-stone-900">Order refunded</h1>
+          <p className="mt-2 text-stone-500">Payment for order {shownNumber} was refunded. Bank credit may take additional time.</p>
+        </>
+      ) : isCancelled ? (
         <>
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-stone-100 text-3xl text-stone-600">✕</div>
           <h1 className="font-serif text-3xl font-semibold text-stone-900">Order cancelled</h1>

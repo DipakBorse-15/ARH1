@@ -316,6 +316,7 @@ async function handleBrowser(req: Request, admin: Db): Promise<Response> {
 
   // ---- pay_info: what the payment window needs
   if (action === "pay_info") {
+    if (order.payment_status === "refunded") return json({ error: "This order was refunded." }, 409);
     if (order.payment_status === "paid") return json({ error: "This order is already paid." }, 409);
     if (order.status === "cancelled") {
       return json({ error: "This order was cancelled because the payment time (30 minutes) was over. Please place the order again." }, 409);
