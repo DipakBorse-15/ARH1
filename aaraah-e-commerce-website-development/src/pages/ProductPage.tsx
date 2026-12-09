@@ -194,7 +194,7 @@ export default function ProductPage() {
     selectedVariant.color ? `Colour: ${selectedVariant.color}` : "",
     `Quantity: ${quantity}`,
     `Price: ${formatINR(sellingPrice)}`,
-    `${siteConfig.url}/products/${product.slug}${selectedVariant.color ? `?variant=${encodeURIComponent(colorSlug(selectedVariant.color))}` : ""}`,
+    `${siteConfig.url}/products/${product.slug}?variant=${encodeURIComponent(selectedVariant.sku)}`,
     "",
     "Kripya order process batayein.",
   ]
@@ -344,7 +344,7 @@ export default function ProductPage() {
             <h1 className="min-w-0 break-words text-2xl font-semibold text-stone-900 sm:text-3xl">{product.name}</h1>
             <WishlistButton variantId={selectedVariant.id} className="flex-shrink-0 border border-stone-200" />
           </div>
-          <p className="mt-1 text-xs text-stone-400">SKU: {selectedVariant.sku}</p>
+          <p className="mt-1 text-xs text-stone-600">SKU: {selectedVariant.sku}</p>
           {rv.count > 0 && (
             <a href="#reviews" className="mt-2 inline-flex items-center gap-2 text-sm text-stone-600 hover:text-rose-900">
               <Stars value={rv.average} />
@@ -471,7 +471,7 @@ export default function ProductPage() {
             <div className="mt-4 rounded-lg bg-stone-50 p-3 text-xs text-stone-500">{selectedVariant.variant_info}</div>
           )}
 
-          <p className="mt-4 text-xs text-stone-400">
+          <p className="mt-4 text-xs text-stone-600">
             MRP {formatINR(selectedVariant.price)} inclusive of all taxes. Delivery details calculated at checkout.
           </p>
         </div>

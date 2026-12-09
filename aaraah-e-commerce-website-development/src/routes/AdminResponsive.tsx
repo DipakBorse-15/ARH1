@@ -1,5 +1,6 @@
 import { lazy, type ReactNode } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
+import { getOrdersView } from "@/lib/adminOrdersView";
 import { useIsMobile } from "@/lib/useIsMobile";
 
 // Phone and laptop get different Orders screens; the laptop ones are the original, untouched pages.
@@ -18,12 +19,12 @@ export function AdminIndexRoute() {
   return isMobile ? <Navigate to="/admin/orders" replace /> : <DashboardPage />;
 }
 
-/** Laptop Orders opens on the Board; ?view=list is the full table (with delete / reset). Phone has its own list. */
+/** Laptop Orders remembers the selected view. Phone has its own list. */
 export function AdminOrdersRoute() {
   const isMobile = useIsMobile();
   const [sp] = useSearchParams();
   if (isMobile) return <MobileOrdersPage />;
-  return sp.get("view") === "list" ? <DesktopOrdersPage /> : <OrdersBoardPage />;
+  return getOrdersView(sp.get("view")) === "list" ? <DesktopOrdersPage /> : <OrdersBoardPage />;
 }
 
 export function AdminOrderDetailRoute() {

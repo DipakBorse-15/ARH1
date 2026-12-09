@@ -104,19 +104,6 @@ export async function markRefundedGuarded(orderId: string, expected?: Pick<Order
   return !!data && data.length > 0;
 }
 
-/** Edit the courier details of an order that is already shipped / delivered. */
-export async function saveCourierDetails(orderId: string, input: ShippingInput): Promise<void> {
-  const { error } = await supabase
-    .from("orders")
-    .update({
-      courier_name: input.courier_name.trim() || null,
-      tracking_number: input.tracking_number.trim() || null,
-      tracking_url: input.tracking_url.trim() || null,
-    })
-    .eq("id", orderId);
-  if (error) throw error;
-}
-
 /** "Payment received" / "Order confirmed" email. Returns false if it could not be sent (the order itself is already saved). */
 export async function sendPaymentConfirmedEmail(orderId: string): Promise<boolean> {
   try {

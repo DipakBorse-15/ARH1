@@ -6,7 +6,9 @@ export function formatINR(amount: number): string {
 }
 
 export function PriceDisplay({ variant, size = "md" }: { variant: ProductVariant; size?: "sm" | "md" | "lg" }) {
-  const hasSale = variant.sale_price != null && variant.sale_price < variant.price;
+  const hasSale = Number.isFinite(variant.price) && variant.price > 0 &&
+    variant.sale_price != null && Number.isFinite(variant.sale_price) &&
+    variant.sale_price >= 0 && variant.sale_price < variant.price;
   const sellingPrice = hasSale ? (variant.sale_price as number) : variant.price;
 
   const savedAmount = variant.price - sellingPrice;

@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { siteConfig, isSupabaseConfigured } from "@/config/site";
 import { fetchCategoriesByRecentActivity } from "@/services/categories";
+import { fetchPurchasableCategoryIds } from "@/services/products";
 import { fetchCollections } from "@/services/collections";
 
 export interface NavCategory {
   name: string;
   slug: string;
+  comingSoon?: boolean;
 }
 
 const FALLBACK: NavCategory[] = siteConfig.categories.map((c) => ({ name: c.name, slug: c.slug }));
@@ -17,9 +19,13 @@ let inflight: Promise<NavCategory[]> | null = null;
 function loadOnce(): Promise<NavCategory[]> {
   if (cache) return Promise.resolve(cache);
   if (!inflight) {
-    inflight = fetchCategoriesByRecentActivity()
-      .then((cats) => {
-        const list = cats.map((c) => ({ name: c.name, slug: c.slug }));
+    inflight = Promise.all([fetchCategoriesByRecentActivity(), fetchPurchasableCategoryIds().catch(() => null)])
+      .then(([cats, available]) => {
+        const list = cats.map((c) => ({
+          name: c.name,
+          slug: c.slug,
+          comingSoon: available ? !available.has(c.id) : undefined,
+        }));
         cache = list.length ? list : FALLBACK;
         return cache;
       })

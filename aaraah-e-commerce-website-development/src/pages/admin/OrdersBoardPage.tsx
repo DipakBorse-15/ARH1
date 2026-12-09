@@ -193,7 +193,7 @@ export default function OrdersBoardPage() {
       </div>
       {q && (
         <p className="mb-3 text-sm text-stone-600">
-          “{sp.get("q")}” ke liye dikha rahe hain · <Link to="/admin/orders" className="font-medium text-rose-900 hover:underline">Search hatao</Link>
+          “{sp.get("q")}” ke liye dikha rahe hain · <Link to="/admin/orders?view=board" className="font-medium text-rose-900 hover:underline">Search hatao</Link>
         </p>
       )}
 

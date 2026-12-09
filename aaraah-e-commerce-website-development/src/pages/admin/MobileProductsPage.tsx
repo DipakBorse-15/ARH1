@@ -95,7 +95,7 @@ export default function MobileProductsPage() {
     let out = 0;
     for (const r of rows) {
       if (!r.active) continue;
-      if (r.stock_quantity < LOW_STOCK_BELOW) low++;
+      if (r.stock_quantity > 0 && r.stock_quantity < LOW_STOCK_BELOW) low++;
       if (r.stock_quantity === 0) out++;
     }
     return { all: rows.length, low, out };
@@ -104,7 +104,7 @@ export default function MobileProductsPage() {
   const filtered = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return rows.filter((r) => {
-      if (filter === "low" && !(r.active && r.stock_quantity < LOW_STOCK_BELOW)) return false;
+      if (filter === "low" && !(r.active && r.stock_quantity > 0 && r.stock_quantity < LOW_STOCK_BELOW)) return false;
       if (filter === "out" && !(r.active && r.stock_quantity === 0)) return false;
       if (words.length === 0) return true;
       const hay = `${r.sku} ${r.product?.name ?? ""} ${r.color ?? ""}`.toLowerCase();

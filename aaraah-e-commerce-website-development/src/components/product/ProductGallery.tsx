@@ -9,7 +9,7 @@ export function ProductGallery({ images, alt }: { images: ProductImage[]; alt: s
   useEffect(() => setActive(0), [images]);
 
   if (!images.length) {
-    return <div className="flex aspect-[3/4] items-center justify-center rounded-2xl bg-stone-100 text-stone-300">No Image</div>;
+    return <div className="flex aspect-[3/4] items-center justify-center rounded-2xl bg-stone-100 text-stone-600">No Image</div>;
   }
 
   const current = images[Math.min(active, images.length - 1)];

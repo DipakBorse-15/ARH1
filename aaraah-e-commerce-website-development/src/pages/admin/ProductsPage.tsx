@@ -16,7 +16,17 @@ import {
 import { fetchAllCollectionsAdmin } from "@/services/collections";
 import { friendlyError } from "@/lib/supabase";
 import { COMMON_MAIN_COLORS, mainColorLabel, normalizeMainColor } from "@/lib/mainColor";
+import { LOW_STOCK_BELOW } from "@/lib/variantEdit";
 import type { Collection, ProductVariant, ProductWithVariants } from "@/types";
+
+const PRODUCT_FILTERS = [
+  ["all", "All"],
+  ["low", "Low Stock"],
+  ["out", "Out of Stock"],
+  ["no-photo", "No Photo"],
+  ["hidden", "Hidden"],
+] as const;
+type ProductFilter = typeof PRODUCT_FILTERS[number][0];
 
 interface Draft {
   price: string;
@@ -34,6 +44,7 @@ export default function AdminProductsPage() {
 
   // --- SKU search / bulk quick-edit state ---
   const [skuQuery, setSkuQuery] = useState("");
+  const [filter, setFilter] = useState<ProductFilter>("all");
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [savingAll, setSavingAll] = useState(false);
 
@@ -202,15 +213,20 @@ export default function AdminProductsPage() {
   // contains the query, regardless of which design it belongs to. ---
   const searchMatches = useMemo(() => {
     const q = skuQuery.trim().toLowerCase();
-    if (!q) return [];
+    if (!q && filter === "all") return [];
     const out: { product: ProductWithVariants; variant: ProductVariant }[] = [];
     for (const p of products) {
       for (const v of p.variants) {
-        if (v.sku.toLowerCase().includes(q)) out.push({ product: p, variant: v });
+        if (!v.sku.toLowerCase().includes(q)) continue;
+        if (filter === "low" && !(p.active && v.active && v.stock_quantity > 0 && v.stock_quantity < LOW_STOCK_BELOW)) continue;
+        if (filter === "out" && !(p.active && v.active && v.stock_quantity === 0)) continue;
+        if (filter === "no-photo" && v.images?.some((image) => !!image.url?.trim())) continue;
+        if (filter === "hidden" && p.active && v.active) continue;
+        out.push({ product: p, variant: v });
       }
     }
     return out;
-  }, [products, skuQuery]);
+  }, [products, skuQuery, filter]);
 
   // Seed a draft (once) for every newly-matched variant, without touching
   // drafts the admin is already mid-edit on.
@@ -308,6 +324,7 @@ export default function AdminProductsPage() {
   }
 
   const isSearching = skuQuery.trim() !== "";
+  const showMatches = isSearching || filter !== "all";
   const dirtyCount = searchMatches.filter(({ variant }) => {
     const d = drafts[variant.id];
     if (!d) return false;
@@ -359,7 +376,20 @@ export default function AdminProductsPage() {
             </button>
           )}
         </div>
-        {isSearching && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter products">
+          {PRODUCT_FILTERS.map(([value, label]) => (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={filter === value}
+              onClick={() => setFilter(value)}
+              className="rounded-full border border-stone-300 px-3 py-2 text-sm text-stone-700 aria-pressed:border-rose-900 aria-pressed:bg-rose-900 aria-pressed:text-white"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {showMatches && (
           <>
             <span className="text-xs text-stone-500">
               {searchMatches.length} SKU{searchMatches.length !== 1 ? "s" : ""} matched
@@ -380,11 +410,11 @@ export default function AdminProductsPage() {
         <EmptyState title="No products yet" message="Create your first product design with color variants." />
       )}
 
-      {!loading && products.length > 0 && isSearching && (
+      {!loading && products.length > 0 && showMatches && (
         <SearchResultsTable matches={searchMatches} drafts={drafts} collections={collections} onDraftChange={updateDraft} />
       )}
 
-      {!loading && products.length > 0 && !isSearching && (
+      {!loading && products.length > 0 && !showMatches && (
         <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
           <datalist id="main-color-suggestions">
             {mainColorSuggestions.map((c) => (
@@ -512,7 +542,7 @@ function SearchResultsTable({
   if (matches.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-stone-300 p-8 text-center text-sm text-stone-500">
-        No SKUs match that search — try a shorter prefix, like just the design number.
+        No SKUs match the current search and filter.
       </div>
     );
   }

@@ -425,9 +425,20 @@ export interface HomeCollectionRow {
   total: number;
 }
 
+export async function fetchPurchasableCategoryIds(): Promise<Set<string>> {
+  const products = await loadCardFeed();
+  return new Set(products.flatMap((product) =>
+    product.active && product.category_id &&
+    product.variants.some((variant) => variant.active && variant.is_available && variant.stock_quantity > 0)
+      ? [product.category_id]
+      : []
+  ));
+}
+
 export interface HomeFeed {
   latest: SimilarItem[];
   collectionRows: HomeCollectionRow[];
+  hasPurchasableProducts: boolean;
 }
 
 /**
@@ -452,10 +463,12 @@ export async function fetchHomeFeed(
   // One card per design per Main Color (variations of a Main Color are one card). A collection gets its own cards,
   // because a single colour can sit in a different collection than the rest of its design.
   const pool: SimilarItem[] = [];
+  let hasPurchasableProducts = false;
   const byCollection = new Map<string, SimilarItem[]>();
   data.map(sortVariantImages).forEach((product) => {
     if (categoryId && product.category_id !== categoryId) return; // category page: only this category
-    const active = product.variants.filter((v) => v.active);
+    const active = product.variants.filter((v) => v.active && v.is_available && v.stock_quantity > 0);
+    if (active.length) hasPurchasableProducts = true;
     pool.push(...groupByMainColor(product, active));
     const perCollection = new Map<string, ProductVariant[]>();
     active.forEach((v) => {
@@ -481,7 +494,7 @@ export async function fetchHomeFeed(
     if (all.length) collectionRows.push({ collection, items: all.slice(0, perCollection), total: all.length });
   });
 
-  return { latest: pool.slice(0, latestCount), collectionRows };
+  return { latest: pool.slice(0, latestCount), collectionRows, hasPurchasableProducts };
 }
 
 /** Deterministic ranking over the full active catalogue. One card per Main Color. */

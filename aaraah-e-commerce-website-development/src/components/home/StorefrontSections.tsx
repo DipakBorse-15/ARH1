@@ -26,9 +26,9 @@ export const PER_COLLECTION = 8; // 2 rows of 4
  */
 export function StorefrontSections({ category }: { category?: { id: string; slug: string; name: string } }) {
   const [collections, setCollections] = useState<Collection[]>([]);
-  const [feed, setFeed] = useState<HomeFeed>({ latest: [], collectionRows: [] });
+  const [feed, setFeed] = useState<HomeFeed>({ latest: [], collectionRows: [], hasPurchasableProducts: false });
   const [loading, setLoading] = useState(true);
-  // Home page only: the collection tiles appear as soon as the collections arrive, without waiting for all the products.
+  // Keep placeholders until the product feed tells us which collection links are ready.
   const [feedReady, setFeedReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [configured, setConfigured] = useState<CategoryCollection[]>([]);
@@ -92,7 +92,7 @@ export function StorefrontSections({ category }: { category?: { id: string; slug
   // shown, each with this category's own images; one without products here says "Coming Soon".
   const withProducts = new Set(feed.collectionRows.map((r) => r.collection.id));
   const shownCollections: Collection[] = !category
-    ? collections
+    ? (feedReady ? collections.filter((c) => withProducts.has(c.id)) : collections)
     : configured.length
       ? configured.map((r) => {
           const col = r.collection as Collection;
@@ -107,15 +107,15 @@ export function StorefrontSections({ category }: { category?: { id: string; slug
     category && configured.length ? configured.filter((r) => !withProducts.has(r.collection_id)).map((r) => r.collection_id) : []
   );
 
-  if (category && feed.latest.length === 0) {
+  if (category && !feed.hasPurchasableProducts) {
     return <ComingSoon name={category.name} />;
   }
 
   if (!category && !feedReady) {
-    // Tiles are already here; hold the space of the product rows until they arrive so nothing jumps.
+    // Keep the tile and product placeholders in place until availability is known.
     return (
       <>
-        <CollectionTiles collections={shownCollections} comingSoonIds={comingSoonIds} />
+        <CollectionTiles collections={PLACEHOLDER_COLLECTIONS} placeholder />
         <div role="status" aria-live="polite" aria-label="Loading products" className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
           <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
             {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
@@ -137,6 +137,16 @@ export function StorefrontSections({ category }: { category?: { id: string; slug
       {feed.collectionRows.map((row) => (
         <CollectionProducts key={row.collection.id} row={row} perCollection={PER_COLLECTION} categorySlug={category?.slug} />
       ))}
+      {category && feed.hasPurchasableProducts && (
+        <div className="mx-auto max-w-7xl px-4 pb-14 text-center sm:px-6">
+          <Link
+            to={`/category/${category.slug}/all`}
+            className="inline-flex items-center gap-2 rounded-full border-2 border-rose-900 px-8 py-3 text-sm font-semibold text-rose-900 transition-colors hover:bg-rose-900 hover:text-white"
+          >
+            View all {category.name} <span aria-hidden="true">→</span>
+          </Link>
+        </div>
+      )}
     </>
   );
 }
@@ -148,10 +158,10 @@ function ComingSoon({ name }: { name: string }) {
       <h2 className="mt-2 font-serif text-4xl font-bold text-stone-900">Coming Soon</h2>
       <p className="mt-3 text-sm text-stone-500">We're putting the finishing touches on this collection. Please check back soon.</p>
       <Link
-        to="/"
+        to="/category/sarees/all"
         className="mt-8 inline-block rounded-full border-2 border-rose-900 px-8 py-3 text-sm font-semibold text-rose-900 transition hover:bg-rose-900 hover:text-white"
       >
-        Continue Shopping
+        Shop Sarees
       </Link>
     </section>
   );
@@ -221,7 +231,7 @@ function CollectionTiles({ collections, categorySlug, comingSoonIds, placeholder
                 href={collectionHref(c.slug, categorySlug)}
                 cell={layout.cells[i]}
                 compact={group.length === 3}
-                eager={gi === 0 && i < 2}
+                eager={gi === 0 && i === 0}
                 comingSoon={comingSoonIds?.has(c.id)}
                 placeholder={placeholder}
                 delay={Math.min(gi * 4 + i, 9) * 90}
@@ -310,7 +320,7 @@ function CollectionTile({ collection: c, href, cell, delay, comingSoon, compact,
     );
   }
   return (
-    <div className={`${cell} animate-fade-rise-in min-h-0`} style={{ animationDelay: `${delay}ms` }}>
+    <div className={`${cell} min-h-0 ${eager ? "" : "animate-fade-rise-in"}`} style={{ animationDelay: `${delay}ms` }}>
       <Link
         to={href}
         className="group relative block h-full w-full overflow-hidden rounded-2xl bg-stone-800 shadow-md shadow-stone-900/10 ring-0 ring-rose-900/0 transition-all duration-500 ease-out hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-rose-900/30 hover:ring-4 hover:ring-rose-900/30 active:scale-[0.98] sm:rounded-3xl"

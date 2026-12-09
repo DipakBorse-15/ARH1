@@ -188,7 +188,7 @@ function Section({ heading, children }: { heading: string; children: React.React
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="rounded-2xl border border-stone-200 p-4 text-sm text-stone-700">
-      <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-stone-400">{title}</p>
+      <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-stone-600">{title}</p>
       {children}
     </div>
   );

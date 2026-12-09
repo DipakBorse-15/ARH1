@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Navigate, useParams } from "react-router-dom";
 import { SEO } from "@/components/ui/SEO";
 import { LoadingState, ErrorState } from "@/components/ui/States";
 import { HeroCarousel } from "@/components/home/HeroCarousel";
@@ -89,15 +89,6 @@ function CategoryContent({ slug }: { slug: string | undefined }) {
       <HeroCarousel slides={slides} />
 
       <StorefrontSections category={{ id: category.id, slug: category.slug, name: category.name }} />
-
-      <div className="mx-auto max-w-7xl px-4 pb-14 text-center sm:px-6">
-        <Link
-          to={`/category/${category.slug}/all`}
-          className="inline-flex items-center gap-2 rounded-full border-2 border-rose-900 px-8 py-3 text-sm font-semibold text-rose-900 transition-all duration-300 hover:bg-rose-900 hover:text-white"
-        >
-          View all {category.name} <span aria-hidden="true">→</span>
-        </Link>
-      </div>
     </div>
   );
 }

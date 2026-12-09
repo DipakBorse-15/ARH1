@@ -31,6 +31,8 @@ const MENU_FONT = { fontFamily: '"Cinzel", Georgia, serif' };
 
 export function Header() {
   const menuButton = useRef<HTMLButtonElement>(null);
+  const collectionsButton = useRef<HTMLButtonElement>(null);
+  const [collectionsOpen, setCollectionsOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -58,8 +60,8 @@ export function Header() {
     return () => document.removeEventListener("keydown", dismiss);
   }, [mobileOpen]);
 
-  const categoryLinks = categories.map((c) => ({ label: c.name.toUpperCase(), to: categoryHref(c.slug) }));
-  const collectionLinks = navCollections.map((c) => ({ label: c.name.toUpperCase(), to: `/collection/${c.slug}` }));
+  const categoryLinks = categories.map((c) => ({ label: c.name.toUpperCase(), to: categoryHref(c.slug), comingSoon: c.comingSoon }));
+  const collectionLinks = navCollections.map((c) => ({ label: c.name.toUpperCase(), to: `/collection/${c.slug}`, comingSoon: false }));
   // Mobile menu shows everything in one grid.
   const navLinks = [...categoryLinks, ...collectionLinks];
 
@@ -105,25 +107,58 @@ export function Header() {
           {categoryLinks.map((link) => (
             <Link key={link.to} to={link.to} className={NAV_LINK}>
               {link.label}
+              {link.comingSoon && <span className="block text-center text-[9px] leading-none normal-case">Coming Soon</span>}
               <span className={NAV_LINE} />
             </Link>
           ))}
-          <div className="group relative">
-            <button type="button" className={`${NAV_LINK} group-hover:bg-[#7a1730] group-hover:text-white group-focus-within:bg-[#7a1730] group-focus-within:text-white`} aria-haspopup="true">
+          <div
+            className="group relative"
+            onPointerEnter={(event) => {
+              if (event.pointerType === "mouse") setCollectionsOpen(true);
+            }}
+            onPointerLeave={(event) => {
+              if (event.pointerType === "mouse" && !event.currentTarget.contains(document.activeElement)) {
+                setCollectionsOpen(false);
+              }
+            }}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setCollectionsOpen(false);
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !collectionsOpen) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setCollectionsOpen(false);
+              collectionsButton.current?.focus();
+            }}
+          >
+            <button
+              ref={collectionsButton}
+              type="button"
+              className={NAV_LINK}
+              aria-expanded={collectionsOpen}
+              aria-controls="desktop-collections"
+              onClick={(event) => {
+                setCollectionsOpen(event.detail === 0 ? !collectionsOpen : true);
+              }}
+            >
               COLLECTIONS
-              <span aria-hidden="true" className="ml-1.5 inline-block text-[9px] transition-transform duration-300 group-hover:rotate-180">
+              <span aria-hidden="true" className={`ml-1.5 inline-block text-[9px] transition-transform ${collectionsOpen ? "rotate-180" : ""}`}>
                 ▼
               </span>
               <span className={NAV_LINE} />
             </button>
-            {/* The outer box has no gap: its top padding keeps the hover alive while the mouse
-                travels from the button to the list, and the short delay stops it vanishing on a wobble. */}
-            <div className="invisible absolute left-1/2 top-full z-50 w-56 -translate-x-1/2 pt-1 opacity-0 transition-[opacity,visibility] delay-200 duration-200 group-focus-within:visible group-focus-within:opacity-100 group-focus-within:delay-0 group-hover:visible group-hover:opacity-100 group-hover:delay-0">
+            <div
+              id="desktop-collections"
+              hidden={!collectionsOpen}
+              className="absolute left-1/2 top-full z-50 w-56 -translate-x-1/2 pt-1"
+            >
               <div className="rounded-xl border border-amber-200/70 border-t-2 border-t-amber-600 bg-white py-2 shadow-xl shadow-rose-900/10">
                 {collectionLinks.map((link) => (
                   <Link
                     key={link.to}
                     to={link.to}
+                    onClick={() => setCollectionsOpen(false)}
                     className="block px-5 py-2 text-[12px] font-normal tracking-[0.06em] text-stone-600 transition-colors duration-200 hover:bg-[#7a1730] hover:text-white"
                   >
                     {link.label}
@@ -210,7 +245,7 @@ export function Header() {
                     current ? "bg-[#7a1730] text-white" : "bg-stone-50 text-stone-700"
                   }`}
                 >
-                  {link.label}
+                  {link.label}{link.comingSoon && <span className="block text-[10px] normal-case">Coming Soon</span>}
                   <span
                     className={`pointer-events-none absolute inset-x-0 bottom-1.5 mx-auto h-px bg-gradient-to-r from-transparent via-amber-400 to-transparent transition-all duration-300 group-active/m:w-[75%] ${
                       current ? "w-[75%]" : "w-0"

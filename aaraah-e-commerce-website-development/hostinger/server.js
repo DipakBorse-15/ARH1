@@ -17,6 +17,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import crypto from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { categorySeoTitle, listingSeoDescription } from "../api/_lib/seoText.js";
 import { sbHeaders } from "../api/_lib/sbHeaders.js";
 import { readImageBody, imageUnavailable } from "./imageResponse.js";
 
@@ -582,7 +583,7 @@ function refreshHomeShare() {
   const toImg = (u) => (typeof u === "string" && u.startsWith(publicPrefix) && u.length < 600 ? `/img/${u.slice(publicPrefix.length)}` : "");
   Promise.all([
     get("site_settings?select=og_image_url&id=eq.true").catch(() => []),
-    get("collections?select=image,mobile_image&active=eq.true&order=sort_order.asc,name.asc&limit=2").catch(() => []),
+    get("collections?select=image,mobile_image&active=eq.true&order=sort_order.asc,name.asc&limit=1").catch(() => []),
   ])
     .then(([rows, cols]) => {
       const u = rows && rows[0] && typeof rows[0].og_image_url === "string" ? rows[0].og_image_url.trim() : "";
@@ -618,7 +619,7 @@ function withHomeShareImage(html, clean) {
       .replace(/(<meta name="twitter:image" content=")[^"]*(")/, (_m, a, b) => `${a}${u}${b}`);
   }
   if (homeShare.preload.length) {
-    // The first two collection photos decide how fast the home page looks ready: start them while the HTML is still being read.
+    // Start the first collection photo while the HTML is still being read.
     const tags = homeShare.preload
       .map((l) => `  <link rel="preload" as="image" href="${escAttr(l.href)}"${l.media ? ` media="${l.media}"` : ""} fetchpriority="high" />`)
       .join("\n");
@@ -627,8 +628,79 @@ function withHomeShareImage(html, clean) {
   return out;
 }
 
+const INFO_METADATA = {
+  "/about": ["About Us", "Aaraah is an Indian ethnic wear label from Surat."],
+  "/contact": ["Contact Us", "We are happy to help with orders, products or anything else."],
+  "/faq": ["Frequently Asked Questions", "Quick answers about ordering, payment, delivery and returns."],
+  "/shipping-policy": ["Shipping Policy", "This policy explains how Aaraah ships orders within India."],
+  "/returns-and-refunds": ["Cancellation & Refund Policy", "Learn how to cancel an Aaraah order, when you can return an item, and how refunds are paid."],
+  "/privacy-policy": ["Privacy Policy", "Read what information Aaraah collects and how it is used when you visit aaraah.in."],
+  "/terms-and-conditions": ["Terms & Conditions", "Read the terms that apply when you use the Aaraah website or place an order."],
+};
+
+const taxonomySeo = new Map();
+async function getTaxonomySeo(table, slug) {
+  const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
+  if (!key || !SUPABASE_URL) return null;
+  let hit = taxonomySeo.get(table);
+  if (!hit || Date.now() >= hit.expires) {
+    const previous = hit?.rows || new Map();
+    hit = { rows: previous, expires: Date.now() + 60_000, pending: null };
+    taxonomySeo.set(table, hit);
+    hit.pending = fetch(`${SUPABASE_URL}/rest/v1/${table}?select=slug,name,description&active=eq.true&order=slug`, {
+      headers: sbHeaders(key), signal: AbortSignal.timeout(1000),
+    })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const rows = await response.json();
+        if (!Array.isArray(rows)) return;
+        hit.rows = new Map(rows.map((row) => [row.slug, row]));
+        hit.expires = Date.now() + 5 * 60_000;
+      })
+      .catch(() => {})
+      .finally(() => { hit.pending = null; });
+  }
+  // On a cold start wait for one shared, bounded fetch. On refresh serve the last good rows.
+  if (!hit.rows.size && hit.pending) await hit.pending;
+  return hit.rows.get(slug) || null;
+}
+
+async function withPageMetadata(html, clean) {
+  if (clean === "/") return html;
+  const taxonomy = /^\/(category|collection)\/([^/]+)(\/all)?$/.exec(clean);
+  let details = INFO_METADATA[clean];
+  if (taxonomy) {
+    const [, kind, slug, all] = taxonomy;
+    const row = await getTaxonomySeo(kind === "category" ? "categories" : "collections", slug);
+    if (row) {
+      const name = row.name;
+      const title = kind === "category" && !all ? categorySeoTitle(name) : name;
+      details = [title, listingSeoDescription(name, row.description)];
+    }
+  }
+  const setMeta = (output, tag, content) => output.replace(
+    new RegExp(`(<meta\\s+(?:name|property)="${tag}"\\s+content=")[^"]*(")`, "i"),
+    (_match, start, end) => `${start}${escAttr(content)}${end}`,
+  );
+  let output = setMeta(html, "og:url", SITE_URL + clean);
+  if (!details) return output;
+
+  const [shortTitle, description] = details;
+  const title = /aaraah/i.test(shortTitle) ? shortTitle : `${shortTitle} | Aaraah`;
+  const plain = description.replace(/\s+/g, " ").trim();
+  const cut = plain.slice(0, 157);
+  const lastSpace = cut.lastIndexOf(" ");
+  const desc = plain.length <= 160 ? plain : `${(lastSpace > 100 ? cut.slice(0, lastSpace) : cut).replace(/[\s,.;:-]+$/, "")}…`;
+  output = output.replace(/<title>[\s\S]*?<\/title>/i, () => `<title>${escAttr(title)}</title>`);
+  output = setMeta(output, "description", desc);
+  output = setMeta(output, "og:title", title);
+  output = setMeta(output, "og:description", desc);
+  return output.replace("</head>", () =>
+    `  <meta name="twitter:title" content="${escAttr(title)}" />\n  <meta name="twitter:description" content="${escAttr(desc)}" />\n</head>`);
+}
+
 /** Sends index.html with the canonical link added. Returns false when this address should get the plain file. */
-function sendIndexWithCanonical(req, res, pathname) {
+async function sendIndexWithCanonical(req, res, pathname) {
   if (!CANONICAL_PATH.test(pathname)) return false;
   let html;
   try {
@@ -638,7 +710,8 @@ function sendIndexWithCanonical(req, res, pathname) {
   }
   if (/rel=["']canonical["']/i.test(html) || !html.includes("</head>")) return false;
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, "") : "/";
-  const withLink = withHomeShareImage(html, clean).replace("</head>", () => `  <link rel="canonical" href="${escAttr(SITE_URL + clean)}" />\n</head>`);
+  const metadata = await withPageMetadata(withHomeShareImage(html, clean), clean);
+  const withLink = metadata.replace("</head>", () => `  <link rel="canonical" href="${escAttr(SITE_URL + clean)}" />\n</head>`);
   const headers = {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-cache",
@@ -784,7 +857,7 @@ async function serveProductPage(req, res, rawSlug, search) {
   return true;
 }
 
-function serveStatic(req, res, pathname) {
+async function serveStatic(req, res, pathname) {
   let rel = "";
   try {
     rel = decodeURIComponent(pathname);
@@ -820,7 +893,7 @@ function serveStatic(req, res, pathname) {
     return;
   }
   // Every other address is a page of the single-page app.
-  if (sendIndexWithCanonical(req, res, pathname)) return;
+  if (await sendIndexWithCanonical(req, res, pathname)) return;
   const indexFile = path.join(DIST, "index.html");
   try {
     sendFile(req, res, indexFile, fs.statSync(indexFile), ".html");
@@ -906,7 +979,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    serveStatic(req, res, pathname);
+    await serveStatic(req, res, pathname);
   } catch (err) {
     log("request error", req.url, err && err.message);
     if (!res.headersSent) res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });

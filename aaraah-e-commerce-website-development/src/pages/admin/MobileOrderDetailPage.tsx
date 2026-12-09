@@ -5,13 +5,11 @@ import { LoadingState, ErrorState } from "@/components/ui/States";
 import { formatINR } from "@/components/product/PriceDisplay";
 import { PaymentBadge, StatusBadge, formatWhen, telHref, whatsappHref } from "@/components/admin/orderUi";
 import { useToast } from "@/contexts/ToastContext";
-import { CancelOrderError, cancelOrder, fetchOrderById, reopenOrderAdmin, sendShippedEmail, type ShippingInput } from "@/services/orders";
+import { CancelOrderError, OrderConflictError, cancelOrder, fetchOrderById, reopenOrderAdmin, saveShippingDetails, sendShippedEmail, type ShippingInput } from "@/services/orders";
 import {
   confirmOrderGuarded,
   markDeliveredGuarded,
   markRefundedGuarded,
-  markShippedGuarded,
-  saveCourierDetails,
   sendPaymentConfirmedEmail,
   startProcessingGuarded,
 } from "@/services/adminOrders";
@@ -44,6 +42,7 @@ export default function MobileOrderDetailPage() {
   const busyRef = useRef(false);
   const loadedAt = useRef(0);
   const shipDirty = useRef(false);
+  const shippingBase = useRef<Order | null>(null);
 
   const load = useCallback(
     async (silent = false) => {
@@ -58,6 +57,7 @@ export default function MobileOrderDetailPage() {
         loadedAt.current = Date.now();
         // Do not overwrite courier details the admin is in the middle of typing.
         if (o && !shipDirty.current) {
+          shippingBase.current = o;
           setShip({ courier_name: o.courier_name || "", tracking_number: o.tracking_number || "", tracking_url: o.tracking_url || "" });
         }
       } catch (err) {
@@ -71,6 +71,7 @@ export default function MobileOrderDetailPage() {
 
   useEffect(() => {
     shipDirty.current = false;
+    shippingBase.current = null;
     void load();
   }, [load]);
 
@@ -92,7 +93,12 @@ export default function MobileOrderDetailPage() {
     try {
       await fn();
     } catch (err) {
-      show(err instanceof CancelOrderError ? err.message : friendlyError(err), "error");
+      if (err instanceof OrderConflictError) {
+        shipDirty.current = false;
+        show("Order ki details badal gayi hain. Nayi details dekhkar dobara save karo.", "error");
+      } else {
+        show(err instanceof CancelOrderError ? err.message : friendlyError(err), "error");
+      }
       await load(true);
     } finally {
       busyRef.current = false;
@@ -150,8 +156,11 @@ export default function MobileOrderDetailPage() {
     const url = ship.tracking_url.trim();
     if (url && !/^https?:\/\//i.test(url)) return show("Tracking link http:// ya https:// se shuru hona chahiye.", "error");
     void run("ship", async () => {
-      const ok = await markShippedGuarded(o.id, ship);
-      if (!ok) return movedOn();
+      const expected = shippingBase.current;
+      if (!expected || expected.id !== o.id || !["confirmed", "processing"].includes(expected.status)) {
+        throw new OrderConflictError();
+      }
+      await saveShippingDetails(o.id, ship, true, expected);
       shipDirty.current = false;
       show("Shipped mark ho gaya", "success");
       const sent = await sendShippedEmail(o.id);
@@ -164,7 +173,11 @@ export default function MobileOrderDetailPage() {
     const url = ship.tracking_url.trim();
     if (url && !/^https?:\/\//i.test(url)) return show("Tracking link http:// ya https:// se shuru hona chahiye.", "error");
     void run(andEmail ? "courier-email" : "courier-save", async () => {
-      await saveCourierDetails(o.id, ship);
+      const expected = shippingBase.current;
+      if (!expected || expected.id !== o.id || !["shipped", "delivered"].includes(expected.status)) {
+        throw new OrderConflictError();
+      }
+      await saveShippingDetails(o.id, ship, false, expected);
       shipDirty.current = false;
       if (!andEmail) {
         show("Courier details save ho gayi", "success");

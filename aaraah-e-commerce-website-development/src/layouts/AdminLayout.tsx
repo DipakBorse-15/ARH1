@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
+import { adminOrdersHref, getOrdersView } from "@/lib/adminOrdersView";
 import { useAdminPwa } from "@/lib/adminPwa";
 import { adminGroupLabels, adminLinks, type AdminGroup } from "@/layouts/adminLinks";
 import { AdminIcon } from "@/layouts/AdminIcon";
@@ -51,11 +52,15 @@ const GROUP_ORDER: AdminGroup[] = ["main", "store", "tools", "account"];
 
 export function AdminLayout() {
   const { profile, user, signOut } = useAuth();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const orderParams = new URLSearchParams(search);
+  const orderQuery = pathname === "/admin/orders" ? (orderParams.get("q") || "") : "";
+  const ordersView = getOrdersView(pathname === "/admin/orders" ? orderParams.get("view") : null);
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [searchText, setSearchText] = useState("");
+  const [searchText, setSearchText] = useState(orderQuery);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(SIDEBAR_KEY) === "1";
@@ -76,10 +81,26 @@ export function AdminLayout() {
     });
   }
 
+  useLayoutEffect(() => {
+    setSearchText(orderQuery);
+  }, [pathname, orderQuery]);
+
+  useEffect(() => {
+    const query = searchText.trim();
+    if (pathname !== "/admin/orders" || query === orderQuery) return;
+    searchTimer.current = setTimeout(() => {
+      navigate(adminOrdersHref(ordersView, query), { replace: true });
+    }, 250);
+    return () => clearTimeout(searchTimer.current);
+  }, [navigate, orderQuery, ordersView, pathname, searchText]);
+
   function submitSearch(e: React.FormEvent) {
     e.preventDefault();
-    const q = searchText.trim();
-    navigate(q ? `/admin/orders?q=${encodeURIComponent(q)}` : "/admin/orders");
+    clearTimeout(searchTimer.current);
+    const query = searchText.trim();
+    if (pathname !== "/admin/orders" || query !== orderQuery) {
+      navigate(adminOrdersHref(ordersView, query), { replace: pathname === "/admin/orders" });
+    }
   }
   useAdminPwa();
 

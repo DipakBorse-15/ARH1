@@ -468,7 +468,7 @@ function BannersTab() {
   async function handleUpload(file: File, field: "image" | "mobile_image") {
     setUploading(field);
     try {
-      file = await resizeImage(file, 1920);
+      file = await resizeImage(file, field === "mobile_image" ? 1050 : 1920, field === "mobile_image" ? 0.82 : 0.85);
       const path = `${Date.now()}-${safeFileName(file.name)}`;
       const { error } = await supabase.storage.from("hero-images").upload(path, file, { upsert: true });
       if (error) throw error;

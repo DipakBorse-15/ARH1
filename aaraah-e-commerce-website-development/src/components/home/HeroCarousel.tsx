@@ -199,7 +199,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
                   type="button"
                   aria-label={`Go to slide ${i + 1}`}
                   onClick={() => go(i, i > active ? 1 : -1)}
-                  className="flex h-5 w-4 items-center justify-center"
+                  className="flex h-11 w-11 items-center justify-center"
                 >
                   {/* Fixed-size button; only the dot inside is stretched (transform), so the other dots never move sideways. */}
                   <span
