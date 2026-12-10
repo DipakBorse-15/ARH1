@@ -10,7 +10,7 @@ import type { DraftCheck } from "@/lib/variantEdit";
  */
 
 const COLUMNS =
-  "id, product_id, sku, color, color_hex, price, sale_price, stock_quantity, is_available, active, product:products(name, active)";
+  "id, product_id, sku, color, color_hex, price, sale_price, stock_quantity, is_available, active, product:products(name, slug, active)";
 
 export interface VariantRow {
   id: string;
@@ -23,7 +23,7 @@ export interface VariantRow {
   stock_quantity: number;
   is_available: boolean;
   active: boolean;
-  product: { name: string; active: boolean } | null;
+  product: { name: string; slug?: string; active: boolean } | null;
 }
 
 function asRow(raw: unknown): VariantRow {

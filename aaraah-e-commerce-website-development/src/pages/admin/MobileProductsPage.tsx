@@ -1,3 +1,4 @@
+import { StoreProductLink } from "@/components/product/StoreProductLink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SEO } from "@/components/ui/SEO";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
@@ -357,6 +358,7 @@ function VariantCard({
           <p className="truncate text-xs text-stone-500">
             {row.sku} · {row.product?.name ?? "—"}
           </p>
+          <StoreProductLink slug={row.product?.slug} sku={row.sku} active={row.active && row.product?.active} />
         </div>
         <div className="flex shrink-0 flex-wrap justify-end gap-1">
           {!row.active && <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[11px] font-semibold text-stone-700">Inactive</span>}

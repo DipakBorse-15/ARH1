@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { useLocation } from "react-router-dom";
 
 /**
@@ -7,10 +7,15 @@ import { useLocation } from "react-router-dom";
  * new page wherever the previous page happened to be scrolled to.
  */
 export function ScrollToTop() {
-  const { pathname } = useLocation();
+  const { pathname, key, state } = useLocation();
+  const cardNavigation = state?.fromProductCard ? key : null;
 
-  useEffect(() => {
-    window.scrollTo(0, 0);
+  useLayoutEffect(() => {
+    if (cardNavigation) window.scrollTo({ top: 0, behavior: "instant" });
+  }, [cardNavigation]);
+
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
   }, [pathname]);
 
   return null;
