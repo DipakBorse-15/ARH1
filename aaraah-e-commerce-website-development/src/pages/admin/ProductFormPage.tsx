@@ -1,3 +1,4 @@
+import { StoreProductLink } from "@/components/product/StoreProductLink";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { SEO } from "@/components/ui/SEO";
@@ -247,6 +248,7 @@ export default function ProductFormPage() {
           <div>
             <p className="text-xs text-stone-400">{product.name}</p>
             <h1 className="font-serif text-2xl font-semibold text-stone-900">{focusedVariant.sku}</h1>
+            <StoreProductLink slug={savedSlug.current} sku={focusedVariant.sku} active={product.active && focusedVariant.active} />
           </div>
           <button
             onClick={() => setSearchParams({})}
@@ -272,6 +274,7 @@ export default function ProductFormPage() {
     <div className="max-w-4xl">
       <SEO title={isNew ? "New Product" : "Edit Product"} canonicalPath="/admin/products" />
       <h1 className="mb-6 font-serif text-2xl font-semibold text-stone-900">{isNew ? "New Product Design" : "Edit Product Design"}</h1>
+      {!isNew && <StoreProductLink slug={savedSlug.current} active={product.active && variants.some((v) => v.active)} />}
 
       <form onSubmit={handleSaveProduct} className="mb-10 grid gap-3 rounded-2xl border border-stone-200 bg-white p-5 sm:grid-cols-2">
         <input

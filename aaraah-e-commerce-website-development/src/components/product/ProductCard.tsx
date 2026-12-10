@@ -7,12 +7,6 @@ import type { ProductVariant, ProductWithVariants } from "@/types";
 import { mainColorKey, mainColorLabel } from "@/lib/mainColor";
 import { ratingFor, useRatingSummary } from "@/services/ratings";
 
-// Must match colorSlug() on the product page, otherwise multi-word colours
-// ("Royal Blue") never match and the page falls back to the first colour.
-function colorSlug(color: string | null) {
-  return (color || "").toLowerCase().trim().replace(/\s+/g, "-");
-}
-
 /**
  * Renders one colour as its own tile. `variant` selects which colour of the
  * (possibly multi-colour) product this card represents — pass it explicitly
@@ -49,7 +43,8 @@ export function ProductCard({ product, variant, eager = false }: { product: Prod
   return (
     <div className="relative group" onMouseEnter={() => setHovered(true)}>
     <Link
-      to={`/products/${product.slug}${shown.color ? `?variant=${encodeURIComponent(colorSlug(shown.color))}` : ""}`}
+      to={`/products/${product.slug}?variant=${encodeURIComponent(shown.sku)}`}
+      state={{ fromProductCard: true }}
       className="block overflow-hidden rounded-2xl border border-stone-200 bg-white transition-all duration-300 hover:border-rose-900"
     >
       <div className="relative aspect-[3/4] overflow-hidden bg-stone-100">
@@ -107,7 +102,7 @@ export function ProductCard({ product, variant, eager = false }: { product: Prod
         {(mainLabel || otherColourCount > 0 || rating !== null) && (
           <p className="flex items-center justify-between gap-2 text-xs text-stone-500">
             <span className="min-w-0 truncate">
-              {mainLabel}
+              {mainLabel}{shown.color && shown.color.trim().toLowerCase() !== mainLabel.toLowerCase() ? ` · ${shown.color}` : ""}
               {otherColourCount > 0 && (
                 <span className="text-stone-500">
                   {mainLabel ? " " : ""}(+{otherColourCount} Color{otherColourCount > 1 ? "s" : ""})

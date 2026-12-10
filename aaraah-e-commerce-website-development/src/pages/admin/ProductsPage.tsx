@@ -1,3 +1,4 @@
+import { StoreProductLink } from "@/components/product/StoreProductLink";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { SEO } from "@/components/ui/SEO";
@@ -452,6 +453,7 @@ export default function AdminProductsPage() {
                           {isOpen ? "▾" : "▸"}
                         </button>
                         <span className="font-medium text-stone-800">{p.name}</span>
+                        <StoreProductLink slug={p.slug} active={p.active && p.variants.some((v) => v.active)} />
                         <p className="pl-7 text-xs text-stone-400">
                           {p.brand} · {p.variants.length} colour{p.variants.length !== 1 ? "s" : ""}
                         </p>
@@ -619,6 +621,7 @@ function SearchResultsTable({
                   />
                 </td>
                 <td className="p-3">
+                  <StoreProductLink slug={product.slug} sku={variant.sku} active={product.active && variant.active} />
                   <Link to={`/admin/products/${product.id}?variant=${variant.id}`} className="text-rose-900 hover:underline">
                     Edit
                   </Link>
@@ -756,7 +759,8 @@ function VariantRow({
         </span>
       </td>
       <td className="p-3">
-        <Link to={editHref} className="text-rose-900 hover:underline">
+        <StoreProductLink slug={product.slug} sku={variant.sku} active={product.active && variant.active} />
+                  <Link to={editHref} className="text-rose-900 hover:underline">
           Edit
         </Link>
       </td>

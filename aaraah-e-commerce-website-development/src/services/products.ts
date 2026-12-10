@@ -291,18 +291,20 @@ export async function fetchProducts(filters: ProductFilters = {}): Promise<Produ
       .map((variant) => ({ product: p, variant }))
   );
 
-  // Choices shown in the filter panel come from the whole set (Main Colors only), before the filters below narrow it.
+  // Choices shown in the filter panel come from the whole set (main colours and individual shades), before the filters below narrow it.
   const colorLabels = new Map<string, string>();
   rows.forEach((r) => {
-    const label = mainColorLabel(r.variant);
-    if (label && !colorLabels.has(label.toLowerCase())) colorLabels.set(label.toLowerCase(), label);
+    for (const raw of [mainColorLabel(r.variant), r.variant.color]) {
+      const label = raw?.trim();
+      if (label && !colorLabels.has(label.toLowerCase())) colorLabels.set(label.toLowerCase(), label);
+    }
   });
   const colors = Array.from(colorLabels.values()).sort((a, b) => a.localeCompare(b));
   const sizes = collectSizes(rows.map((c) => ({ ...c.product, variants: [c.variant] })));
 
   if (filters.color) {
     const want = filters.color.trim().toLowerCase();
-    rows = rows.filter((c) => mainColorLabel(c.variant).toLowerCase() === want);
+    rows = rows.filter((c) => mainColorLabel(c.variant).trim().toLowerCase() === want || c.variant.color?.trim().toLowerCase() === want);
   }
   if (filters.size) {
     const wanted = filters.size.toUpperCase();
@@ -319,7 +321,7 @@ export async function fetchProducts(filters: ProductFilters = {}): Promise<Produ
     if (entry) entry.variants.push(r.variant);
     else byProduct.set(r.product.id, { product: r.product, variants: [r.variant] });
   });
-  let cards: ListingCard[] = Array.from(byProduct.values()).flatMap((e) => groupByMainColor(e.product, e.variants));
+  let cards: ListingCard[] = filters.color ? rows : Array.from(byProduct.values()).flatMap((e) => groupByMainColor(e.product, e.variants));
 
   const t = (c: ListingCard) => new Date(c.variant.created_at).getTime() || 0;
   if (filters.sort === "price-asc") cards = cards.slice().sort((a, b) => effectivePrice(a.variant) - effectivePrice(b.variant));
