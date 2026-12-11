@@ -12,7 +12,7 @@ import { SocialLinks } from "@/components/layout/SocialLinks";
 // Web menu look: Cinzel capitals; on hover the item fills with deep maroon, the text turns
 // white and a gold line draws in under it (with a clear gap between the text and the line).
 const NAV_LINK =
-  "group/nav relative whitespace-nowrap px-2 pb-3.5 pt-2 text-[10.5px] font-medium uppercase tracking-[0.02em] text-stone-700 transition-colors duration-300 hover:bg-[#7a1730] hover:text-white focus-visible:bg-[#7a1730] focus-visible:text-white lg:px-3 lg:text-[11.5px] lg:tracking-[0.04em] xl:px-3.5 xl:text-[13px] xl:tracking-[0.06em]";
+  "group/nav relative whitespace-nowrap px-2 pb-3.5 pt-2 text-[10.5px] font-medium uppercase tracking-[0.02em] text-[#7a1730] transition-colors duration-300 hover:bg-[#7a1730] hover:text-white focus-visible:bg-[#7a1730] focus-visible:text-white lg:px-3 lg:text-[11.5px] lg:tracking-[0.04em] xl:px-3.5 xl:text-[13px] xl:tracking-[0.06em]";
 const NAV_LINE =
   "pointer-events-none absolute inset-x-0 bottom-1.5 mx-auto h-px w-0 bg-gradient-to-r from-transparent via-amber-400 to-transparent transition-all duration-500 ease-out group-hover/nav:w-[75%] group-focus-visible/nav:w-[75%] group-hover:w-[75%] group-focus-within:w-[75%]";
 
@@ -103,7 +103,7 @@ export function Header() {
 
         {/* Centered nav — categories (newest launch first), collections tucked into a dropdown
             so six long category names still fit on one line. */}
-        <nav style={MENU_FONT} className="hidden flex-1 items-center justify-center gap-2 text-sm font-medium text-stone-700 min-[1120px]:flex min-[1340px]:gap-5">
+        <nav style={MENU_FONT} className="hidden flex-1 items-center justify-center gap-2 text-sm font-medium text-[#7a1730] min-[1120px]:flex min-[1340px]:gap-5">
           {categoryLinks.map((link) => (
             <Link key={link.to} to={link.to} className={NAV_LINK}>
               {link.label}
@@ -159,7 +159,7 @@ export function Header() {
                     key={link.to}
                     to={link.to}
                     onClick={() => setCollectionsOpen(false)}
-                    className="block px-5 py-2 text-[12px] font-normal tracking-[0.06em] text-stone-600 transition-colors duration-200 hover:bg-[#7a1730] hover:text-white"
+                    className="block px-5 py-2 text-[12px] font-normal tracking-[0.06em] text-[#7a1730] transition-colors duration-200 hover:bg-[#7a1730] hover:text-white"
                   >
                     {link.label}
                   </Link>
@@ -242,7 +242,7 @@ export function Header() {
                   to={link.to}
                   onClick={() => setMobileOpen(false)}
                   className={`group/m relative rounded-lg px-3 pb-3.5 pt-2.5 text-[12px] font-medium uppercase leading-snug tracking-[0.04em] transition-colors duration-200 active:bg-[#7a1730] active:text-white ${
-                    current ? "bg-[#7a1730] text-white" : "bg-stone-50 text-stone-700"
+                    current ? "bg-[#7a1730] text-white" : "bg-stone-50 text-[#7a1730]"
                   }`}
                 >
                   {link.label}{link.comingSoon && <span className="block text-[10px] normal-case">Coming Soon</span>}
