@@ -198,9 +198,9 @@ export function variantSizes(variant: Pick<ProductVariant, "attributes">): strin
 const SIZE_ORDER = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "3XL", "4XL", "5XL", "FREE SIZE", "FREE"];
 
 /** Distinct sizes across the active variants, in S→XL order (unknown labels last, A→Z). */
-export function collectSizes(products: ProductWithVariants[]): string[] {
+function collectSizes(variants: ProductVariant[]): string[] {
   const set = new Set<string>();
-  products.forEach((p) => p.variants.forEach((v) => v.active && variantSizes(v).forEach((x) => set.add(x))));
+  variants.forEach((v) => variantSizes(v).forEach((x) => set.add(x)));
   const rank = (x: string) => {
     const i = SIZE_ORDER.indexOf(x);
     return i === -1 ? SIZE_ORDER.length : i;
@@ -291,20 +291,19 @@ export async function fetchProducts(filters: ProductFilters = {}): Promise<Produ
       .map((variant) => ({ product: p, variant }))
   );
 
-  // Choices shown in the filter panel come from the whole set (main colours and individual shades), before the filters below narrow it.
-  const colorLabels = new Map<string, string>();
-  rows.forEach((r) => {
-    for (const raw of [mainColorLabel(r.variant), r.variant.color]) {
-      const label = raw?.trim();
-      if (label && !colorLabels.has(label.toLowerCase())) colorLabels.set(label.toLowerCase(), label);
-    }
-  });
-  const colors = Array.from(colorLabels.values()).sort((a, b) => a.localeCompare(b));
-  const sizes = collectSizes(rows.map((c) => ({ ...c.product, variants: [c.variant] })));
+  // Only explicitly assigned Main Colors are filter options.
+  const mainColors = new Set<string>();
+  for (const { variant } of rows) {
+    if (variant.color_group?.trim()) mainColors.add(mainColorLabel(variant));
+  }
+  const colors = Array.from(mainColors).sort((a, b) => a.localeCompare(b));
+  const sizes = collectSizes(rows.map(({ variant }) => variant));
 
   if (filters.color) {
     const want = filters.color.trim().toLowerCase();
-    rows = rows.filter((c) => mainColorLabel(c.variant).trim().toLowerCase() === want || c.variant.color?.trim().toLowerCase() === want);
+    rows = rows.filter(({ variant }) =>
+      !!variant.color_group?.trim() && mainColorLabel(variant).toLowerCase() === want
+    );
   }
   if (filters.size) {
     const wanted = filters.size.toUpperCase();
@@ -321,7 +320,7 @@ export async function fetchProducts(filters: ProductFilters = {}): Promise<Produ
     if (entry) entry.variants.push(r.variant);
     else byProduct.set(r.product.id, { product: r.product, variants: [r.variant] });
   });
-  let cards: ListingCard[] = filters.color ? rows : Array.from(byProduct.values()).flatMap((e) => groupByMainColor(e.product, e.variants));
+  let cards: ListingCard[] = Array.from(byProduct.values()).flatMap((e) => groupByMainColor(e.product, e.variants));
 
   const t = (c: ListingCard) => new Date(c.variant.created_at).getTime() || 0;
   if (filters.sort === "price-asc") cards = cards.slice().sort((a, b) => effectivePrice(a.variant) - effectivePrice(b.variant));

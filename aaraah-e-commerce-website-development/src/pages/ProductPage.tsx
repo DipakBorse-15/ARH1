@@ -344,7 +344,7 @@ export default function ProductPage() {
             <h1 className="min-w-0 break-words text-2xl font-semibold text-stone-900 sm:text-3xl">{product.name}</h1>
             <WishlistButton variantId={selectedVariant.id} className="flex-shrink-0 border border-stone-200" />
           </div>
-          <p className="mt-1 text-xs text-stone-600">SKU: {selectedVariant.sku}</p>
+          <p className="mt-1 text-sm sm:text-xs text-stone-600">SKU: {selectedVariant.sku}</p>
           {rv.count > 0 && (
             <a href="#reviews" className="mt-2 inline-flex items-center gap-2 text-sm text-stone-600 hover:text-rose-900">
               <Stars value={rv.average} />
@@ -357,12 +357,12 @@ export default function ProductPage() {
             <PriceDisplay variant={selectedVariant} size="lg" />
           </div>
 
-          <p className={`mt-2 text-sm font-medium ${inStock ? "text-emerald-600" : "text-rose-600"}`}>
+          <p className={`mt-2 text-base sm:text-sm font-medium ${inStock ? "text-emerald-600" : "text-rose-600"}`}>
             {inStock ? `In stock (${selectedVariant.stock_quantity} left)` : "Out of stock"}
           </p>
 
           {inStock && (
-            <div className="mt-3 rounded-lg bg-stone-50 p-3 text-xs text-stone-600">
+            <div className="mt-3 rounded-lg bg-stone-50 p-3 text-sm sm:text-xs text-stone-600">
               <p>
                 <span className="font-semibold text-stone-800">Estimated delivery: {deliveryWindowText()}</span> · Free shipping
               </p>
@@ -438,7 +438,7 @@ export default function ProductPage() {
           {activeBullets.length > 0 && (
             <div className="mt-8 border-t border-stone-200 pt-6">
               <h2 className="mb-2 text-sm font-semibold text-stone-900">About this item</h2>
-              <ul className="list-disc space-y-1.5 pl-5 text-sm text-stone-600">
+              <ul className="list-disc space-y-1.5 pl-5 text-base sm:text-sm text-stone-600">
                 {activeBullets.map((bp, idx) => (
                   <li key={idx}>{bp}</li>
                 ))}
@@ -449,7 +449,7 @@ export default function ProductPage() {
           {activeDescription && (
             <div className="mt-6 border-t border-stone-200 pt-6">
               <h2 className="mb-2 text-sm font-semibold text-stone-900">Product Description</h2>
-              <p className="whitespace-pre-line text-sm leading-relaxed text-stone-600">{activeDescription}</p>
+              <p className="whitespace-pre-line text-base sm:text-sm leading-relaxed text-stone-600">{activeDescription}</p>
             </div>
           )}
 
