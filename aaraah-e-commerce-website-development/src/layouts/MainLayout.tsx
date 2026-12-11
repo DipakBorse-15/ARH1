@@ -16,7 +16,7 @@ export function MainLayout() {
     <div className={`flex min-h-screen flex-col text-stone-900 ${usesCreamBackground(pathname) ? "bg-amber-50" : "bg-white"}`}>
       <AnnouncementBar />
       <Header />
-      <main className="flex-1">
+      <main className={pathname.startsWith("/products/") || pathname.startsWith("/category/") || pathname.startsWith("/collection/") ? "min-h-screen flex-1" : "flex-1"}>
         <Outlet />
       </main>
       <Footer />
