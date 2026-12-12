@@ -1,79 +1,60 @@
-import { useEffect, useState } from "react";
-import { siteConfig, isSupabaseConfigured } from "@/config/site";
-import { fetchCategoriesByRecentActivity } from "@/services/categories";
-import { fetchPurchasableCategoryIds } from "@/services/products";
+import { createContext, useContext, useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
+import { fetchCategories } from "@/services/categories";
+import { loadCardFeed } from "@/services/products";
 import { fetchCollections } from "@/services/collections";
+import { buildNavigation, type StoreNavigation } from "@/lib/storeNavigation";
 
-export interface NavCategory {
-  name: string;
-  slug: string;
-  comingSoon?: boolean;
+const empty: StoreNavigation = { categories: [], collections: [], jewellery: [], fabrics: [], occasions: [] };
+type State = { nav: StoreNavigation; loading: boolean; failed: boolean; retry: () => void };
+export const NavigationContext = createContext<State>({ nav: empty, loading: true, failed: false, retry: () => {} });
+export const useStoreNavigation = () => useContext(NavigationContext);
+
+// One snapshot for header, footer, home and sitemap. Navigation rechecks the
+// snapshot after the same two-minute interval as the product feed.
+let snapshot: { at: number; nav: StoreNavigation } | undefined;
+let pending: Promise<StoreNavigation> | undefined;
+function readNavigation() {
+  if (snapshot && Date.now() - snapshot.at < 120000) return Promise.resolve(snapshot.nav);
+  return (pending ??= Promise.all([fetchCategories(), fetchCollections(), loadCardFeed()])
+    .then(([cats, cols, products]) => {
+      const nav = buildNavigation(cats, cols, products);
+      snapshot = { at: Date.now(), nav };
+      return nav;
+    })
+    .finally(() => {
+      pending = undefined;
+    }));
 }
 
-const FALLBACK: NavCategory[] = siteConfig.categories.map((c) => ({ name: c.name, slug: c.slug }));
-
-// One fetch per page load, shared by Header and Footer (both mount together).
-let cache: NavCategory[] | null = null;
-let inflight: Promise<NavCategory[]> | null = null;
-
-function loadOnce(): Promise<NavCategory[]> {
-  if (cache) return Promise.resolve(cache);
-  if (!inflight) {
-    inflight = Promise.all([fetchCategoriesByRecentActivity(), fetchPurchasableCategoryIds().catch(() => null)])
-      .then(([cats, available]) => {
-        const list = cats.map((c) => ({
-          name: c.name,
-          slug: c.slug,
-          comingSoon: available ? !available.has(c.id) : undefined,
-        }));
-        cache = list.length ? list : FALLBACK;
-        return cache;
+export function useNavigationSource(): State {
+  const { pathname } = useLocation();
+  const [nav, setNav] = useState(snapshot?.nav);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    readNavigation()
+      .then((data) => {
+        if (active) {
+          setNav(data);
+          setFailed(false);
+        }
       })
-      .catch(() => FALLBACK)
-      .finally(() => {
-        inflight = null;
+      .catch(() => {
+        if (active) setFailed(true);
       });
-  }
-  return inflight;
-}
-
-/**
- * Active categories for the menu, ordered so the category with the most
- * recent product/colour launch comes first. Starts with the static list from
- * siteConfig so the menu never flashes empty, then swaps in the live order.
- */
-export function useNavCategories(): NavCategory[] {
-  const [cats, setCats] = useState<NavCategory[]>(cache || FALLBACK);
-  useEffect(() => {
-    if (!isSupabaseConfigured) return;
-    let alive = true;
-    loadOnce().then((list) => alive && setCats(list));
     return () => {
-      alive = false;
+      active = false;
     };
-  }, []);
-  return cats;
-}
-
-const COLLECTION_FALLBACK: NavCategory[] = siteConfig.collections.map((c) => ({ name: c.name, slug: c.slug }));
-let collectionCache: NavCategory[] | null = null;
-
-/** Collections for the menu, in the order and with the names set in Admin → Collections. */
-export function useNavCollections(): NavCategory[] {
-  const [cols, setCols] = useState<NavCategory[]>(collectionCache || COLLECTION_FALLBACK);
-  useEffect(() => {
-    if (!isSupabaseConfigured || collectionCache) return;
-    let alive = true;
-    fetchCollections()
-      .then((list) => {
-        const mapped = list.map((c) => ({ name: c.name, slug: c.slug }));
-        collectionCache = mapped.length ? mapped : COLLECTION_FALLBACK;
-        if (alive) setCols(collectionCache);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
-  return cols;
+  }, [pathname, attempt]);
+  return {
+    nav: nav ?? empty,
+    loading: !nav && !failed,
+    failed,
+    retry: () => {
+      setFailed(false);
+      setAttempt((n) => n + 1);
+    },
+  };
 }

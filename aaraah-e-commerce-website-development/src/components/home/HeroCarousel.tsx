@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import type { HeroSlide } from "@/types";
-import { categoryHref } from "@/lib/categoryLinks";
+import { useStoreNavigation } from "@/hooks/useNavCategories";
 import { displayPhoto, imgSrc } from "@/lib/imgProxy";
 
 const SLIDE_MS = 700;
@@ -27,6 +27,13 @@ const SLIDE_CSS = `
 export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
   const { settings } = useSiteSettings();
   const logo = settings?.logo_url;
+  const {nav} = useStoreNavigation();
+  const sarees = nav.categories.find(c=>c.slug==="sarees" || c.slug==="saree");
+  const arrivals = nav.collections.find(c=>c.slug==="new-arrival");
+  const {pathname} = useLocation();
+  const current = nav.categories.find(c=>c.to===pathname);
+  const jewellery = nav.jewellery.length ? {to:nav.jewellery.find(c=>c.to.endsWith("/all"))?.to || "/sitemap#jewellery"} : undefined;
+  const secondary = current ? undefined : jewellery || arrivals;
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [hovered, setHovered] = useState(false);
@@ -88,23 +95,23 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
           inert={active !== 0}
           className={`col-start-1 row-start-1 bg-gradient-to-br from-rose-950 via-rose-900 to-amber-800 ${slideClass(0)}`}
         >
-          <div className="mx-auto grid h-full max-w-7xl grid-cols-[1.35fr_1fr] items-center gap-[2cqw] px-[4cqw] py-[3cqw] sm:content-center sm:gap-8 sm:px-6 sm:py-6 md:grid-cols-2 md:py-10">
+          <div className="mx-auto grid h-full max-w-7xl grid-cols-[1.35fr_1fr] items-center gap-[2cqw] px-[4cqw] py-[3cqw] sm:content-center sm:gap-4 sm:px-5 sm:py-3 md:grid-cols-2 lg:gap-8 lg:px-6 lg:py-8">
             <div className="flex flex-col justify-center gap-[1.4cqw] sm:gap-3 2xl:gap-5">
-              <span className="w-fit rounded-full bg-white/10 px-[2cqw] py-[0.6cqw] text-[2cqw] font-medium tracking-wide sm:px-3 sm:py-1 sm:text-xs">
-                Handpicked Indian Ethnic Wear
+              <span className="w-fit rounded-full bg-white/10 px-[2cqw] py-[0.6cqw] text-[clamp(9px,2.5cqw,13px)] font-medium tracking-wide sm:px-3 sm:py-1 sm:text-xs">
+                {jewellery ? "Ethnic Wear & Jewellery" : "Handpicked Indian Ethnic Wear"}
               </span>
-              <h2 className="font-serif text-[4.6cqw] font-bold leading-tight sm:text-xl md:text-2xl lg:text-3xl xl:text-4xl 2xl:text-5xl">
-                Drape yourself in timeless Indian elegance
+              <h2 className="font-serif [overflow-wrap:anywhere] text-[4.6cqw] font-bold leading-tight sm:text-xl md:text-2xl lg:text-3xl xl:text-4xl 2xl:text-5xl">
+                {current && current.name.length <= 30 ? current.name : "Drape yourself in timeless Indian elegance"}
               </h2>
-              <p className="max-w-md text-[2.3cqw] leading-snug text-rose-50/90 sm:text-sm sm:leading-normal 2xl:text-base">
-                Discover sarees, kurties, lehengas, dupattas and more, crafted for celebrations and everyday grace.
+              <p className="max-w-md text-[clamp(11px,3cqw,16px)] leading-snug text-rose-50/90 sm:text-sm sm:leading-normal 2xl:text-base">
+                Styles for everyday moments and festive celebrations.
               </p>
               <div className="flex flex-wrap gap-[1.6cqw] sm:gap-3">
-                <Link to={categoryHref("sarees")} className="rounded-full bg-white px-[2.4cqw] py-[1.04cqw] text-[1.76cqw] font-semibold text-rose-900 shadow-lg sm:px-4 sm:py-2 sm:text-xs xl:px-5 xl:text-sm 2xl:px-6 2xl:py-3">
-                  Shop Sarees
+                <Link to={current ? current.to+"/all" : sarees?.to || "/search"} className="rounded-full bg-white px-[2cqw] py-[1.7cqw] text-[clamp(10px,2.8cqw,14px)] font-semibold text-rose-900 shadow-lg sm:px-4 sm:py-2 sm:text-xs xl:px-5 xl:text-sm 2xl:px-6 2xl:py-3">
+                  {current ? "View all" : sarees ? "Shop Sarees" : "Shop all"}
                 </Link>
-                <Link to="/collection/new-arrival" className="rounded-full border border-white/60 px-[2.4cqw] py-[1.04cqw] text-[1.76cqw] font-semibold sm:px-4 sm:py-2 sm:text-xs xl:px-5 xl:text-sm 2xl:px-6 2xl:py-3">
-                  New Arrivals
+                <Link to={secondary?.to || "/sitemap"} className="rounded-full border border-white/60 px-[2cqw] py-[1.7cqw] text-[clamp(10px,2.8cqw,14px)] font-semibold sm:px-4 sm:py-2 sm:text-xs xl:px-5 xl:text-sm 2xl:px-6 2xl:py-3">
+                  {secondary ? jewellery ? "Jewellery" : "New Arrivals" : "Explore"}
                 </Link>
               </div>
             </div>
@@ -118,7 +125,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
                     alt={settings?.site_name || "AARAAH"}
                     fetchPriority="high"
                     decoding="async"
-                    className="h-[86%] w-[86%] object-contain"
+                    className="h-[86%] w-[86%] object-contain mix-blend-multiply"
                   />
                 </div>
               ) : (
@@ -155,7 +162,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
                         {slide.cta_text && slide.cta_link && (
                           <Link
                             to={slide.cta_link}
-                            className="mt-[1.6cqw] inline-block rounded-full bg-white px-[3.4cqw] py-[1.2cqw] text-[2.3cqw] font-semibold text-rose-900 shadow-lg sm:mt-4 sm:px-6 sm:py-2.5 sm:text-sm"
+                            className="mt-[1.6cqw] inline-block rounded-full bg-white px-[3.4cqw] py-[1.2cqw] text-[clamp(11px,3cqw,16px)] font-semibold text-rose-900 shadow-lg sm:mt-4 sm:px-6 sm:py-2.5 sm:text-sm"
                           >
                             {slide.cta_text}
                           </Link>

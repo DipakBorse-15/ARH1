@@ -5,96 +5,168 @@ import { siteConfig } from "@/config/site";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
-import { useNavCategories, useNavCollections } from "@/hooks/useNavCategories";
-import { categoryHref } from "@/lib/categoryLinks";
+import { useStoreNavigation } from "@/hooks/useNavCategories";
+import { menuGroups, type ShopLink } from "@/lib/storeNavigation";
 import { displayPhoto } from "@/lib/imgProxy";
 import { SocialLinks } from "@/components/layout/SocialLinks";
 
-// Web menu look: Cinzel capitals; on hover the item fills with deep maroon, the text turns
-// white and a gold line draws in under it (with a clear gap between the text and the line).
-const NAV_LINK =
-  "group/nav relative whitespace-nowrap px-2 pb-3.5 pt-2 text-[10.5px] font-medium uppercase tracking-[0.02em] text-[#7a1730] transition-colors duration-300 hover:bg-[#7a1730] hover:text-white focus-visible:bg-[#7a1730] focus-visible:text-white lg:px-3 lg:text-[11.5px] lg:tracking-[0.04em] xl:px-3.5 xl:text-[13px] xl:tracking-[0.06em]";
-const NAV_LINE =
-  "pointer-events-none absolute inset-x-0 bottom-1.5 mx-auto h-px w-0 bg-gradient-to-r from-transparent via-amber-400 to-transparent transition-all duration-500 ease-out group-hover/nav:w-[75%] group-focus-visible/nav:w-[75%] group-hover:w-[75%] group-focus-within:w-[75%]";
-
-// Web menu font: Cinzel Medium (500), loaded once from Google Fonts.
-function ensureMenuFont() {
-  if (document.getElementById("menu-font-cinzel")) return;
-  // index.html already loads Cinzel together with the other fonts (one request instead of two).
-  if (document.querySelector('link[href*="family=Cinzel"]')) return;
-  const link = document.createElement("link");
-  link.id = "menu-font-cinzel";
-  link.rel = "stylesheet";
-  link.href = "https://fonts.googleapis.com/css2?family=Cinzel:wght@500&display=swap";
-  document.head.appendChild(link);
-}
 const MENU_FONT = { fontFamily: '"Cinzel", Georgia, serif' };
+const navStyle =
+  "flex min-h-11 items-center justify-center gap-1.5 rounded-sm px-2 text-[12px] font-medium uppercase tracking-[.045em] text-[#7a1730] hover:bg-[#7a1730] hover:text-white focus-visible:bg-[#7a1730] focus-visible:text-white aria-expanded:bg-[#7a1730] aria-expanded:text-white xl:px-3 xl:text-[13px]";
+
+function Links({ items, close }: { items: ShopLink[]; close: () => void }) {
+  const { pathname, search } = useLocation();
+  return (
+    <ul className="grid grid-cols-2 gap-x-3 md:grid-cols-3">
+      {items.map((link) => (
+        <li key={link.to} className="min-w-0">
+          <Link
+            to={link.to}
+            onClick={close}
+            aria-current={pathname + search === link.to ? "page" : undefined}
+            className="flex min-h-11 items-center rounded-md px-2 py-2 text-sm text-stone-800 hover:bg-rose-50 hover:text-rose-950 aria-current:font-bold"
+          >
+            <span className="min-w-0 [overflow-wrap:anywhere]">{link.name}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function Header() {
-  const menuButton = useRef<HTMLButtonElement>(null);
-  const collectionsButton = useRef<HTMLButtonElement>(null);
-  const [collectionsOpen, setCollectionsOpen] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
+  const { nav, loading, failed, retry } = useStoreNavigation();
+  const groups = menuGroups(nav);
+  const [open, setOpen] = useState("");
   const [search, setSearch] = useState("");
+  const drawer = useRef<HTMLDialogElement>(null);
+  const header = useRef<HTMLElement>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
   const { user } = useAuth();
   const { itemCount } = useCart();
   const { settings } = useSiteSettings();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
-  const categories = useNavCategories();
-  const navCollections = useNavCollections();
-
+  const { pathname, key } = useLocation();
+  const selected = groups.find((g) => g.id === open);
+  const mobile = open === "mobile";
+  const hovered = useRef("");
+  const close = () => {
+    hovered.current = "";
+    setOpen("");
+  };
   useEffect(() => {
-    ensureMenuFont();
-  }, []);
-
+    setOpen("");
+    setSearch("");
+  }, [key]);
   useEffect(() => {
-    if (!mobileOpen) return;
-    function dismiss(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setMobileOpen(false);
-        menuButton.current?.focus();
-      }
-    }
-    document.addEventListener("keydown", dismiss);
-    return () => document.removeEventListener("keydown", dismiss);
-  }, [mobileOpen]);
-
-  const categoryLinks = categories.map((c) => ({ label: c.name.toUpperCase(), to: categoryHref(c.slug), comingSoon: c.comingSoon }));
-  const collectionLinks = navCollections.map((c) => ({ label: c.name.toUpperCase(), to: `/collection/${c.slug}`, comingSoon: false }));
-  // Mobile menu shows everything in one grid.
-  const navLinks = [...categoryLinks, ...collectionLinks];
-
-  function submitSearch(e: React.FormEvent) {
-    e.preventDefault();
-    if (search.trim()) {
-      navigate(`/search?q=${encodeURIComponent(search.trim())}`);
-      setSearch("");
-      setSearchOpen(false);
-      setMobileOpen(false);
-    }
-  }
-
+    if (!mobile) return;
+    const panel = drawer.current!;
+    const overflow = document.body.style.overflow;
+    panel.showModal();
+    document.body.style.overflow = "hidden";
+    return () => {
+      panel.close();
+      document.body.style.overflow = overflow;
+    };
+  }, [mobile]);
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!header.current?.contains(event.target as Node)) setOpen("");
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || open === "mobile") return;
+      event.preventDefault();
+      setOpen("");
+      trigger.current?.focus();
+    };
+    document.addEventListener("keydown", escape);
+    const media = window.matchMedia("(min-width: 1120px)");
+    const reset = () => setOpen("");
+    media.addEventListener("change", reset);
+    document.addEventListener("pointerdown", dismiss);
+    return () => {
+      document.removeEventListener("keydown", escape);
+      media.removeEventListener("change", reset);
+      document.removeEventListener("pointerdown", dismiss);
+    };
+  }, [open]);
+  const form = (
+    <form
+      role="search"
+      className="flex min-w-0 gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (search.trim()) {
+          navigate("/search?q=" + encodeURIComponent(search.trim()));
+          close();
+          setSearch("");
+        }
+      }}
+    >
+      <SearchSuggestions query={search} />
+      <input
+        autoFocus={!mobile}
+        type="search"
+        list="catalogue-suggestions"
+        maxLength={80}
+        autoComplete="off"
+        aria-label="Search products"
+        placeholder="Search products or SKU"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        className="min-w-0 flex-1 rounded-full border border-stone-300 bg-white px-4 py-2 text-base"
+      />
+      <button className="min-h-11 rounded-full bg-rose-900 px-4 text-sm text-white">Search</button>
+    </form>
+  );
+  const fallback = failed ? (
+    <button className="p-2 text-sm underline" onClick={retry}>
+      Reload categories
+    </button>
+  ) : loading ? (
+    <span role="status" className="text-sm">
+      Loading categories…
+    </span>
+  ) : null;
+  const sarees = nav.categories.find((c) => c.slug === "sarees" || c.slug === "saree");
   return (
-    <header className="sticky top-0 z-40 border-b border-stone-200 bg-amber-50">
-      <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-1.5 sm:px-6 md:py-0.5">
+    <header
+      ref={header}
+      className="sticky top-0 z-40 border-b border-stone-200 bg-amber-50"
+      onBlur={(e) => {
+        if (!mobile && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) close();
+      }}
+    >
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-1 px-3 py-1.5 sm:gap-3 sm:px-6 md:py-0.5">
         <button
-          ref={menuButton}
-          className="min-[1120px]:hidden"
-          aria-label={mobileOpen ? "Close menu" : "Open menu"}
-          aria-expanded={mobileOpen}
-          aria-controls={mobileOpen ? "mobile-navigation" : undefined}
-          onClick={() => setMobileOpen((o) => !o)}
+          className="grid size-10 shrink-0 place-items-center min-[1120px]:hidden"
+          aria-label="Open menu"
+          aria-expanded={mobile}
+          aria-controls="mobile-navigation"
+          onClick={() => setOpen("mobile")}
         >
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+          >
             <path d="M3 6h18M3 12h18M3 18h18" strokeLinecap="round" />
           </svg>
         </button>
-
-        <Link to="/" className="mr-1 flex h-[54px] shrink-0 items-center gap-2 md:h-[72px]">
+        <Link to="/" className="flex h-[54px] shrink-0 items-center gap-2 md:h-[72px]">
           {settings?.logo_url ? (
-            <img width={144} height={144} src={displayPhoto(settings.logo_url, /^\/(products|category)\//.test(pathname) ? 144 : 400)} alt={settings.site_name || siteConfig.name} className="h-[54px] w-auto object-contain md:h-[72px]" />
+            <img
+              width={144}
+              height={144}
+              src={displayPhoto(settings.logo_url, /^\/(products|category)\//.test(pathname) ? 144 : 400)}
+              alt={settings.site_name || siteConfig.name}
+              className="h-[54px] w-auto object-contain md:h-[72px]"
+            />
           ) : (
             <span className="font-serif text-2xl font-bold tracking-wide text-rose-900">
               {settings?.site_name || siteConfig.name}
@@ -102,93 +174,123 @@ export function Header() {
           )}
         </Link>
 
-        {/* Centered nav — categories (newest launch first), collections tucked into a dropdown
-            so six long category names still fit on one line. */}
-        <nav style={MENU_FONT} className="hidden flex-1 items-center justify-center gap-2 text-sm font-medium text-[#7a1730] min-[1120px]:flex min-[1340px]:gap-5">
-          {categoryLinks.map((link) => (
-            <Link key={link.to} to={link.to} className={NAV_LINK}>
-              {link.label}
-              {link.comingSoon && <span className="block text-center text-[9px] leading-none normal-case">Coming Soon</span>}
-              <span className={NAV_LINE} />
-            </Link>
-          ))}
-          <div
-            className="group relative"
-            onPointerEnter={(event) => {
-              if (event.pointerType === "mouse") setCollectionsOpen(true);
-            }}
-            onPointerLeave={(event) => {
-              if (event.pointerType === "mouse" && !event.currentTarget.contains(document.activeElement)) {
-                setCollectionsOpen(false);
-              }
-            }}
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget)) setCollectionsOpen(false);
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape" || !collectionsOpen) return;
-              event.preventDefault();
-              event.stopPropagation();
-              setCollectionsOpen(false);
-              collectionsButton.current?.focus();
-            }}
-          >
-            <button
-              ref={collectionsButton}
-              type="button"
-              className={NAV_LINK}
-              aria-expanded={collectionsOpen}
-              aria-controls="desktop-collections"
-              onClick={(event) => {
-                setCollectionsOpen(event.detail === 0 ? !collectionsOpen : true);
+        <nav
+          aria-label="Shop"
+          className="hidden min-w-0 flex-1 self-stretch items-center justify-center min-[1120px]:flex"
+          onPointerLeave={(e) => {
+            if (e.pointerType === "mouse" && selected && !e.currentTarget.contains(document.activeElement)) close();
+          }}
+          onBlur={(e) => {
+            if (selected && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) close();
+          }}
+        >
+          {sarees && (
+            <Link
+              style={MENU_FONT}
+              className={navStyle}
+              to={sarees.to}
+              onPointerEnter={() => {
+                if (selected) close();
               }}
             >
-              COLLECTIONS
-              <span aria-hidden="true" className={`ml-1.5 inline-block text-[9px] transition-transform ${collectionsOpen ? "rotate-180" : ""}`}>
-                ▼
-              </span>
-              <span className={NAV_LINE} />
-            </button>
-            <div
-              id="desktop-collections"
-              hidden={!collectionsOpen}
-              className="absolute left-1/2 top-full z-50 w-56 -translate-x-1/2 pt-1"
-            >
-              <div className="rounded-xl border border-amber-200/70 border-t-2 border-t-amber-600 bg-white py-2 shadow-xl shadow-rose-900/10">
-                {collectionLinks.map((link) => (
-                  <Link
-                    key={link.to}
-                    to={link.to}
-                    onClick={() => setCollectionsOpen(false)}
-                    className="block px-5 py-2 text-[12px] font-normal tracking-[0.06em] text-[#7a1730] transition-colors duration-200 hover:bg-[#7a1730] hover:text-white"
-                  >
-                    {link.label}
-                  </Link>
-                ))}
-              </div>
+              Sarees
+            </Link>
+          )}
+          {!groups.length && (
+            <Link style={MENU_FONT} className={navStyle} to="/search">
+              Shop all
+            </Link>
+          )}
+          {groups.map((g) => (
+            <div key={g.id} className="flex items-center self-stretch">
+              <button
+                type="button"
+                style={MENU_FONT}
+                className={navStyle}
+                aria-expanded={open === g.id}
+                aria-controls={open === g.id ? "menu-" + g.id : undefined}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === "mouse" && !header.current?.querySelector("nav ul :focus")) {
+                    trigger.current = e.currentTarget;
+                    hovered.current = g.id;
+                    setOpen(g.id);
+                  }
+                }}
+                onClick={(e) => {
+                  trigger.current = e.currentTarget;
+                  const openedByHover = hovered.current === g.id && e.detail > 0;
+                  hovered.current = "";
+                  setOpen(open === g.id && !openedByHover ? "" : g.id);
+                }}
+              >
+                {g.name}
+                <svg
+                  aria-hidden="true"
+                  width="10"
+                  height="6"
+                  viewBox="0 0 10 6"
+                  className={open === g.id ? "rotate-180" : ""}
+                >
+                  <path d="m1 1 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                </svg>
+              </button>
+              {open === g.id && (
+                <div
+                  id={"menu-" + g.id}
+                  className="absolute inset-x-0 top-[calc(100%-1px)] border-t border-amber-900/10 bg-white shadow-lg"
+                >
+                  <div className="mx-auto max-h-[65dvh] max-w-4xl overflow-y-auto overscroll-contain px-6 py-5">
+                    <div className="mb-3 flex items-center justify-between border-b border-rose-100 pb-3">
+                      <p className="font-serif text-2xl text-rose-950">{g.name}</p>
+                      <Link to={"/sitemap#" + g.id} onClick={close} className="text-sm text-rose-900 underline">
+                        Explore all
+                      </Link>
+                    </div>
+                    <Links items={g.links} close={close} />
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
+          ))}
         </nav>
-
-        <div className="ml-auto flex items-center gap-4 min-[1120px]:ml-0">
+        <div className="ml-auto flex shrink-0 items-center sm:gap-1 min-[1120px]:ml-0">
           <button
-            type="button"
             aria-label="Search"
-            onClick={() => setSearchOpen((o) => !o)}
-            className="hidden text-stone-700 hover:text-rose-900 md:block"
+            aria-expanded={open === "search"}
+            className="grid size-10 place-items-center text-stone-700 hover:text-rose-900"
+            onClick={(e) => {
+              trigger.current = e.currentTarget;
+              setOpen(open === "search" ? "" : "search");
+            }}
           >
-            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+            <svg
+              width="21"
+              height="21"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              aria-hidden="true"
+            >
               <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.2-3.2" strokeLinecap="round" />
+              <path d="M20 20l-4-4" />
             </svg>
           </button>
-          <Link to={user ? "/account" : "/login"} aria-label="Account" className="text-stone-700 hover:text-rose-900">
+          <Link
+            to={user ? "/account" : "/login"}
+            aria-label="Account"
+            className="grid size-10 place-items-center text-stone-700 hover:text-rose-900"
+          >
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
               <circle cx="12" cy="8" r="4" />
               <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
             </svg>
           </Link>
-          <Link to="/cart" aria-label="Cart" className="relative text-stone-700 hover:text-rose-900">
+          <Link
+            to="/cart"
+            aria-label="Cart"
+            className="relative grid size-10 place-items-center text-stone-700 hover:text-rose-900"
+          >
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M6 6h15l-1.5 9h-12z" />
               <path d="M6 6 5 3H2" />
@@ -196,73 +298,68 @@ export function Header() {
               <circle cx="18" cy="20" r="1.4" />
             </svg>
             {itemCount > 0 && (
-              <span className="absolute -right-2 -top-2 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-rose-900 text-[10px] font-bold text-white">
+              <span className="absolute right-0 top-0 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-rose-900 text-[10px] font-bold text-white">
                 {itemCount}
               </span>
             )}
           </Link>
         </div>
       </div>
-
-      {(searchOpen || mobileOpen) && <SearchSuggestions query={search} />}
-      {/* Expanding search row (desktop) */}
-      {searchOpen && (
-        <div className="hidden border-t border-stone-200 bg-stone-50 px-4 py-3 md:block">
-          <form onSubmit={submitSearch} className="mx-auto max-w-7xl">
-            <input
-              autoFocus
-              type="search"
-              maxLength={80} list="catalogue-suggestions" autoComplete="off"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search sarees, kurties, lehengas…"
-              aria-label="Search products"
-              className="w-full max-w-md rounded-full border border-stone-300 bg-white px-4 py-2 text-sm focus:border-rose-900 focus:outline-none"
-            />
-          </form>
+      {open === "search" && (
+        <div className="absolute inset-x-0 top-full border-t border-stone-200 bg-white p-4 shadow-lg">
+          <div className="mx-auto max-w-2xl">{form}</div>
         </div>
       )}
-
-      {mobileOpen && (
-        <div id="mobile-navigation" className="border-t border-stone-200 bg-white px-4 py-4 min-[1120px]:hidden">
-          <form onSubmit={submitSearch} className="mb-4 flex">
-            <input
-              type="search"
-              maxLength={80} list="catalogue-suggestions" autoComplete="off"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search products…"
-              aria-label="Search products"
-              className="w-full rounded-full border border-stone-300 px-4 py-2 text-sm"
-            />
-          </form>
-          {/* Same Cinzel look as the web menu. Phones have no hover, so a tap (and the page you are on)
-              fills the item with maroon and draws the gold line. */}
-          <div style={MENU_FONT} className="grid grid-cols-2 gap-2">
-            {navLinks.map((link) => {
-              const current = pathname === link.to;
-              return (
-                <Link
-                  key={link.to}
-                  to={link.to}
-                  onClick={() => setMobileOpen(false)}
-                  className={`group/m relative rounded-lg px-3 pb-3.5 pt-2.5 text-[12px] font-medium uppercase leading-snug tracking-[0.04em] transition-colors duration-200 active:bg-[#7a1730] active:text-white ${
-                    current ? "bg-[#7a1730] text-white" : "bg-stone-50 text-[#7a1730]"
-                  }`}
-                >
-                  {link.label}{link.comingSoon && <span className="block text-[10px] normal-case">Coming Soon</span>}
-                  <span
-                    className={`pointer-events-none absolute inset-x-0 bottom-1.5 mx-auto h-px bg-gradient-to-r from-transparent via-amber-400 to-transparent transition-all duration-300 group-active/m:w-[75%] ${
-                      current ? "w-[75%]" : "w-0"
-                    }`}
-                  />
-                </Link>
-              );
-            })}
-          </div>
-          <SocialLinks label="Follow us" className="mt-4 border-t border-stone-200 pt-4" />
-        </div>
-      )}
+      <dialog
+        id="mobile-navigation"
+        ref={drawer}
+        aria-label="Shopping menu"
+        className="fixed inset-y-0 left-0 m-0 h-dvh max-h-dvh w-[min(92vw,430px)] max-w-none overflow-y-auto overscroll-contain bg-white p-0 text-stone-900 backdrop:bg-stone-950/40"
+        onCancel={close}
+        onClick={(e) => {
+          if (e.target === e.currentTarget && e.clientX > e.currentTarget.getBoundingClientRect().right) close();
+        }}
+      >
+        {mobile && (
+          <>
+            <div className="sticky top-0 z-10 flex items-center justify-between bg-amber-50 px-4 py-2">
+              <Link to="/" onClick={close} className="font-serif text-xl text-rose-950">
+                Home
+              </Link>
+              <button onClick={close} aria-label="Close menu" className="size-11 text-3xl">
+                ×
+              </button>
+            </div>
+            <nav aria-label="Mobile shopping" className="px-4 pb-10 pt-4">
+              {form}
+              <Link className="my-2 block py-3 text-sm font-medium text-rose-900" to="/search" onClick={close}>
+                Shop all products →
+              </Link>
+              {fallback}
+              {groups.map((g) => (
+                <details key={g.id} open={g.id === "categories"} className="border-t border-rose-100 pb-1">
+                  <summary className="cursor-pointer py-3 font-serif text-xl text-rose-950">
+                    {g.id === "fabric" ? "Shop by fabric" : g.id === "occasion" ? "Shop by occasion" : g.name}
+                  </summary>
+                  <Links items={g.links} close={close} />
+                </details>
+              ))}
+              <div className="mt-3 border-t border-stone-200 py-3">
+                <Links
+                  close={close}
+                  items={[
+                    { name: "Wishlist", to: "/account/wishlist" },
+                    { name: "Track order", to: "/track-order" },
+                    { name: "Contact us", to: "/contact" },
+                    { name: "Sitemap", to: "/sitemap" },
+                  ]}
+                />
+              </div>
+              <SocialLinks label="Follow us" className="mt-2 border-t pt-4" />
+            </nav>
+          </>
+        )}
+      </dialog>
     </header>
   );
 }

@@ -1,3 +1,4 @@
+import { ShopCategories } from "@/components/home/ShopDirectory";
 import { useEffect, useState } from "react";
 import { SEO } from "@/components/ui/SEO";
 import { HeroCarousel } from "@/components/home/HeroCarousel";
@@ -64,6 +65,7 @@ export default function Home() {
       <h1 className="sr-only">{siteConfig.name} — Premium Indian Ethnic Wear</h1>
 
       <HeroCarousel slides={slides} />
+      <ShopCategories />
 
       {!isSupabaseConfigured && (
         <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6">

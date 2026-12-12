@@ -1,3 +1,4 @@
+import { ShopEdits } from "./ShopDirectory";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ProductGrid } from "@/components/product/ProductGrid";
@@ -133,6 +134,7 @@ export function StorefrontSections({ category }: { category?: { id: string; slug
   return (
     <>
       <CollectionTiles collections={shownCollections} categorySlug={category?.slug} comingSoonIds={comingSoonIds} />
+      {!category && <ShopEdits />}
       <LatestLaunches items={feed.latest} category={category} />
       {feed.collectionRows.map((row) => (
         <CollectionProducts key={row.collection.id} row={row} perCollection={PER_COLLECTION} categorySlug={category?.slug} />
@@ -158,10 +160,10 @@ function ComingSoon({ name }: { name: string }) {
       <h2 className="mt-2 font-serif text-4xl font-bold text-stone-900">Coming Soon</h2>
       <p className="mt-3 text-sm text-stone-500">We're putting the finishing touches on this collection. Please check back soon.</p>
       <Link
-        to="/category/sarees/all"
+        to="/search?stock=1"
         className="mt-8 inline-block rounded-full border-2 border-rose-900 px-8 py-3 text-sm font-semibold text-rose-900 transition hover:bg-rose-900 hover:text-white"
       >
-        Shop Sarees
+        Shop available styles
       </Link>
       <Link to="/sitemap" className="mt-5 block text-sm text-rose-900 underline">Browse all categories</Link>
     </section>
@@ -212,7 +214,7 @@ function CollectionTiles({ collections, categorySlug, comingSoonIds, placeholder
             <LotusDivider className="h-5 w-5" />
             <span className="h-px w-10 bg-amber-800/40" />
           </div>
-          <p className="mt-3 text-sm text-stone-600">Timeless Styles &nbsp;|&nbsp; Premium Fabrics &nbsp;|&nbsp; For Every You</p>
+          <p className="mt-3 text-sm text-stone-600">Find a style for every occasion</p>
         </div>
 
       {groups.map((group, gi) => {
@@ -388,11 +390,11 @@ function LatestLaunches({ items, category }: { items: SimilarItem[]; category?: 
         <div className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
           <div>
             <h2 className="font-serif text-3xl font-semibold text-stone-900">Latest Launches</h2>
-            <p className="mt-1 text-sm text-stone-500">Fresh off the loom — our newest arrivals</p>
+            <p className="mt-1 text-sm text-stone-500">Discover the newest additions to our store</p>
           </div>
           <Link
             to={`/category/${category.slug}/all`}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-rose-900 px-4 py-2 text-sm font-semibold text-rose-900 transition-all duration-300 hover:bg-rose-900 hover:text-white sm:px-5"
+            className="inline-flex items-center gap-1.5 break-words rounded-full border-2 border-rose-900 px-4 py-2 text-sm font-semibold text-rose-900 transition-all duration-300 hover:bg-rose-900 hover:text-white sm:px-5"
           >
             Show all {category.name} <span aria-hidden="true">→</span>
           </Link>
@@ -400,7 +402,7 @@ function LatestLaunches({ items, category }: { items: SimilarItem[]; category?: 
       ) : (
         <div className="mb-6 text-center">
           <h2 className="font-serif text-3xl font-semibold text-stone-900">Latest Launches</h2>
-          <p className="mt-1 text-sm text-stone-500">Fresh off the loom — our newest arrivals</p>
+          <p className="mt-1 text-sm text-stone-500">Discover the newest additions to our store</p>
         </div>
       )}
       <ProductGrid items={items} columnsClass="grid-cols-2 md:grid-cols-4" eagerCount={4} />
