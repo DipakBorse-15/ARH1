@@ -565,7 +565,7 @@ function sendFile(req, res, file, stat, ext, opts = {}) {
    so every colour of a design points at /products/<design>. */
 const SITE_URL = "https://aaraah.in";
 const CANONICAL_PATH =
-  /^\/(?:products\/[^/]+|category\/[^/]+(?:\/all)?|collection\/[^/]+|about|contact|faq|privacy-policy|terms-and-conditions|returns-and-refunds|shipping-policy)?\/?$/;
+  /^\/(?:products\/[^/]+|category\/[^/]+(?:\/all)?|collection\/[^/]+|about|contact|faq|sitemap|privacy-policy|terms-and-conditions|returns-and-refunds|shipping-policy)?\/?$/;
 const escAttr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 let indexCache = { mtime: 0, raw: "" };
 
@@ -651,6 +651,7 @@ const INFO_METADATA = {
   "/about": ["About Us", "Aaraah is an Indian ethnic wear label from Surat."],
   "/contact": ["Contact Us", "We are happy to help with orders, products or anything else."],
   "/faq": ["Frequently Asked Questions", "Quick answers about ordering, payment, delivery and returns."],
+  "/sitemap": ["Sitemap", "Browse AARAAH by category, collection, fabric or occasion and find customer support."],
   "/shipping-policy": ["Shipping Policy", "This policy explains how Aaraah ships orders within India."],
   "/returns-and-refunds": ["Cancellation & Refund Policy", "Learn how to cancel an Aaraah order, when you can return an item, and how refunds are paid."],
   "/privacy-policy": ["Privacy Policy", "Read what information Aaraah collects and how it is used when you visit aaraah.in."],
@@ -1022,6 +1023,9 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (/^\/(?:track-order|search)\/?$/.test(pathname)) {
+      res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    }
     await serveStatic(req, res, pathname);
   } catch (err) {
     log("request error", req.url, err && err.message);

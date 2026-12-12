@@ -163,6 +163,7 @@ function ComingSoon({ name }: { name: string }) {
       >
         Shop Sarees
       </Link>
+      <Link to="/sitemap" className="mt-5 block text-sm text-rose-900 underline">Browse all categories</Link>
     </section>
   );
 }

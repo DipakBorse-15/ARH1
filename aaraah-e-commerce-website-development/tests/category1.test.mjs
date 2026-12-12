@@ -8,6 +8,7 @@ function load(path, db) {
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};
   const imports = {
+    ...(path === "services/products.ts" ? { "@/lib/discovery": load("lib/discovery.ts") } : {}),
     "@/lib/supabase": { supabase: db },
     "@/lib/variantEdit": { LOW_STOCK_BELOW: 5 },
     "@/lib/imageResize": {}, "@/lib/thumb": {}, "@/lib/slugs": {}, "@/services/ratings": {},
@@ -187,4 +188,84 @@ test("reviews continue to display before helper deployment; admin projection is 
   assert.deepEqual(await svc.fetchReviews("p",true),[{id:"r"}]);
   await svc.fetchAllReviewsAdmin();
   assert.ok(db.calls.every(c=>!c.columns.includes("user_id")&&!c.columns.includes("*")));
+});
+
+function discoveryCatalogue() {
+  const first = {id:"a",sku:"107S104",color:"Maroon",color_group:"Red",active:true,
+    is_available:true,stock_quantity:3,price:1500,sale_price:999,attributes:{size:"S,M"},
+    fabric_type:"Silk",best_for:"Wedding, Party",images:[],created_at:"2026-01-01"};
+  const product = {id:"p",name:"Floral Saree",active:true,category_id:"cat",collection_id:"festive",variants:[
+    first, {...first,id:"b",sku:"107S105",color:"Wine",best_for:"Daily",fabric_type:"Cotton",collection_id:"other"},
+    {...first,id:"c",sku:"107S106",color:"Blue",color_group:"Blue",stock_quantity:0},
+    {...first,id:"hidden",sku:"private",active:false,fabric_type:"Linen"}]};
+  const db = fakeDB(({table,columns,filters,ops}) => {
+    if (filters["gt:id"]) return {data:[]};
+    if (columns === "id") {
+      const term = ops.find(op => op[0] === "ilike")?.[2];
+      if (table==="product_variants" && term==="%keyword%") return {data:[{id:"b"}]};
+      if (table==="products" && term==="%description%") return {data:[{id:"p"}]};
+      return {data:[]};
+    }
+    if (filters["eq:slug"]) return {data:product};
+    return {data:[product]};
+  });
+  return {db,...load("services/products.ts",db)};
+}
+
+test("mixed terms and spelling variants return the intended shade",async()=>{
+  const {fetchProducts}=discoveryCatalogue();
+  for(const search of ["maroon silk sari","maroon साड़ी","silk maroon sarees","107s104"]) {
+    const result=await fetchProducts({search});
+    assert.deepEqual(result.cards.map(c=>c.variant.id),["a"],search);
+  }
+  assert.equal((await fetchProducts({search:"private"})).total,0);
+  assert.equal((await fetchProducts({search:"%_*"})).total,0);
+});
+test("fabric, occasion, stock and sale price apply before Main Color grouping",async()=>{
+  const {fetchProducts}=discoveryCatalogue();
+  const result=await fetchProducts({fabric:"silk",occasion:"party",inStockOnly:true,maxPrice:999});
+  assert.deepEqual(result.fabrics,["Cotton","Silk"]);
+  assert.deepEqual(result.occasions,["Daily","Party","Wedding"]);
+  assert.equal(result.total,1);
+  assert.equal((await fetchProducts({fabric:"Silk",occasion:"Daily"})).total,0);
+  assert.equal((await fetchProducts({fabric:"Cotton"})).cards[0].variant.id,"b");
+  assert.equal((await fetchProducts({minPrice:1000})).total,0);
+});
+test("collection overrides keep filters within the requested range",async()=>{
+  const {fetchProducts}=discoveryCatalogue();
+  const result=await fetchProducts({}, {collectionId:"other"});
+  assert.deepEqual(result.fabrics,["Cotton"]);
+  assert.equal(result.cards[0].variant.sku,"107S105");
+});
+test("description and variant keyword lookups return IDs and are reused on filter changes",async()=>{
+  const {db,fetchProducts}=discoveryCatalogue();
+  assert.equal((await fetchProducts({search:"description"})).total,2);
+  assert.equal((await fetchProducts({search:"keyword"})).cards[0].variant.id,"b");
+  const count=db.calls.length;
+  assert.equal((await fetchProducts({search:"keyword",fabric:"Silk"})).total,0);
+  assert.equal(db.calls.length,count);
+});
+test("shareable filters preserve search and category, clear filters, reject bad page/sort",()=>{
+  const {readFilters,filterParams,pageLinks}=load("lib/discovery.ts");
+  const params=filterParams(new URLSearchParams("q=sari&category=women"),{fabric:"Silk & Cotton",occasion:"Party",page:3,sort:"rating",inStockOnly:true,minPrice:0});
+  const parsed=readFilters(new URLSearchParams(params.toString()));
+  assert.equal(parsed.fabric,"Silk & Cotton");
+  assert.equal(parsed.page,3);
+  assert.equal(parsed.inStockOnly,true);
+  assert.equal(parsed.minPrice,0);
+  assert.equal(filterParams(params,{}).toString(),"q=sari&category=women");
+  assert.equal(readFilters(new URLSearchParams("sort=oops")).sort,"newest");
+  assert.equal(readFilters(new URLSearchParams("page=-12")).page,1);
+  assert.deepEqual(pageLinks(250,60),[1,58,59,60,61,62,250]);
+});
+test("product prefetch is used only once and never for another slug",async()=>{
+  const {db,prepareProduct,fetchProductBySlug}=discoveryCatalogue();
+  prepareProduct("design");
+  await fetchProductBySlug("design");
+  assert.equal(db.calls.length,1);
+  await fetchProductBySlug("design");
+  assert.equal(db.calls.length,2);
+  prepareProduct("design");
+  await fetchProductBySlug("another");
+  assert.equal(db.calls.length,4);
 });

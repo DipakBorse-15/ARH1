@@ -7,7 +7,7 @@
       // API requests alone. Never redirect twice if the host sends us back.
       (function (l) {
         if (l.hostname !== "www.aaraah.in" ||
-            !/^\/(?:products\/|category\/|collection\/|(?:about|contact|faq|shipping-policy|returns-and-refunds|privacy-policy|terms-and-conditions)\/?$|$)/.test(l.pathname)) return;
+            !/^\/(?:products\/|category\/|collection\/|(?:about|contact|faq|sitemap|shipping-policy|returns-and-refunds|privacy-policy|terms-and-conditions)\/?$|$)/.test(l.pathname)) return;
         try {
           var key = "aaraah_apex_attempt";
           var now = Date.now();
@@ -59,7 +59,7 @@
       // Home and category pages need the product list: start downloading it right now, while the app code is
       // still loading, instead of after it (the app picks this request up; see src/services/products.ts).
       (function (l) {
-        if (l.pathname === "/" || /^\/(?:category\/[^/]+(?:\/all)?|collection\/[^/]+)\/?$/.test(l.pathname)) {
+        if (l.pathname === "/" || /^\/(?:sitemap|search|category\/[^/]+(?:\/all)?|collection\/[^/]+)\/?$/.test(l.pathname)) {
           try {
             window.__aaraahFeed = fetch("/data/products-feed", { headers: { Accept: "application/json" } }).catch(function () { return null; });
           } catch (e) {}

@@ -18,7 +18,7 @@ export function Footer() {
         <div>
           <h4 className="mb-3 text-sm font-semibold text-stone-900">Shop</h4>
           <ul className="space-y-2 text-sm text-stone-600">
-            {categories.map((c) => (
+            {categories.filter(c => !c.comingSoon).map((c) => (
               <li key={c.slug}>
                 <Link to={categoryHref(c.slug)} className="hover:text-rose-900">
                   {c.name}
@@ -43,7 +43,8 @@ export function Footer() {
           <h4 className="mb-3 text-sm font-semibold text-stone-900">Help</h4>
           <ul className="space-y-2 text-sm text-stone-600">
             <li>
-              <Link to="/account/orders" className="hover:text-rose-900">
+              <Link to="/sitemap" className="mb-2 block hover:text-rose-900">Sitemap</Link>
+              <Link to="/track-order" className="hover:text-rose-900">
                 Track Order
               </Link>
             </li>

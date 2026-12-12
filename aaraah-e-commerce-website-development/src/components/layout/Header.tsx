@@ -1,3 +1,4 @@
+import { SearchSuggestions } from "@/components/product/SearchSuggestions";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { siteConfig } from "@/config/site";
@@ -203,6 +204,7 @@ export function Header() {
         </div>
       </div>
 
+      {(searchOpen || mobileOpen) && <SearchSuggestions query={search} />}
       {/* Expanding search row (desktop) */}
       {searchOpen && (
         <div className="hidden border-t border-stone-200 bg-stone-50 px-4 py-3 md:block">
@@ -210,6 +212,7 @@ export function Header() {
             <input
               autoFocus
               type="search"
+              maxLength={80} list="catalogue-suggestions" autoComplete="off"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search sarees, kurties, lehengas…"
@@ -225,9 +228,11 @@ export function Header() {
           <form onSubmit={submitSearch} className="mb-4 flex">
             <input
               type="search"
+              maxLength={80} list="catalogue-suggestions" autoComplete="off"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search products…"
+              aria-label="Search products"
               className="w-full rounded-full border border-stone-300 px-4 py-2 text-sm"
             />
           </form>

@@ -24,6 +24,7 @@ const NOINDEX_PREFIXES = [
   "/reset-password",
   "/order-confirmation",
   "/search",
+  "/track-order",
   "/404",
 ];
 

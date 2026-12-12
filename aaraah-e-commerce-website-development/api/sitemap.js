@@ -15,6 +15,7 @@ const STATIC_PATHS = [
   "/about",
   "/contact",
   "/faq",
+  "/sitemap",
 ];
 
 // PostgREST returns at most 1000 rows per request, so read page by page until a short page comes back.

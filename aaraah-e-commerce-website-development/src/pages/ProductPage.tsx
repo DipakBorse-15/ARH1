@@ -1,6 +1,6 @@
 import { offerPolicy } from "../../api/_lib/offerPolicy.js";
 import { WishlistButton } from "@/components/product/WishlistButton";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { SEO } from "@/components/ui/SEO";
@@ -69,20 +69,25 @@ export default function ProductPage() {
     return () => clearTimeout(t);
   }, [product?.id, location.hash]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const loadId = useRef(0);
   useEffect(() => {
     load();
+    return () => { loadId.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
 
   async function load() {
     if (!slug) return;
+    const current = ++loadId.current;
     setLoading(true);
     setError(null);
     try {
       const data = await fetchProductBySlug(slug);
+      if (current !== loadId.current) return;
       if (!data) {
         // An older web address of a product whose address was shortened: send the visitor to the new one.
         const newSlug = await fetchSlugForOldSlug(slug).catch(() => null);
+        if (current !== loadId.current) return;
         if (newSlug && newSlug !== slug) {
           navigate(`/products/${newSlug}${window.location.search}`, { replace: true });
           return;
@@ -99,9 +104,9 @@ export default function ProductPage() {
       setQuantity(1);
 
     } catch (err) {
-      setError(friendlyError(err, "Could not load this product."));
+      if (current === loadId.current) setError(friendlyError(err, "Could not load this product."));
     } finally {
-      setLoading(false);
+      if (current === loadId.current) setLoading(false);
     }
   }
 

@@ -1,12 +1,13 @@
+import { filterParams, pageLinks, readFilters } from "@/lib/discovery";
 import { useEffect, useRef, useState } from "react";
-import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { SEO } from "@/components/ui/SEO";
 import { ProductGrid } from "@/components/product/ProductGrid";
 import { FilterPanel, SortDropdown } from "@/components/product/FilterSort";
 import { LoadingState, ErrorState } from "@/components/ui/States";
 import { fetchCategoryBySlug } from "@/services/categories";
 import { fetchCollectionBySlug, fetchSlugForOldCollectionSlug } from "@/services/collections";
-import { fetchProducts, type ListingCard, type ProductFilters } from "@/services/products";
+import { fetchProducts, type ListingCard, type ProductFilterResult } from "@/services/products";
 import { friendlyError } from "@/lib/supabase";
 import { categoryHref } from "@/lib/categoryLinks";
 import { listingSeoDescription } from "@/lib/seoText";
@@ -25,43 +26,40 @@ const LEGACY_CATEGORY_SLUGS: Record<string, string> = {
 
 export function ProductListingPage({ mode }: { mode: Mode }) {
   const { slug } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const query = searchParams.get("q") || "";
+  const query = (searchParams.get("q") || "").trim().slice(0,80);
   // "More Products" from a category page opens the collection narrowed to that category.
   const categoryParam = searchParams.get("category") || undefined;
 
   const [taxonomy, setTaxonomy] = useState<Category | Collection | null>(null);
   const [cards, setCards] = useState<ListingCard[]>([]);
-  const [options, setOptions] = useState<{ key: string; colors: string[]; sizes: string[] }>({ key: "", colors: [], sizes: [] });
+  const [options, setOptions] = useState<Pick<ProductFilterResult, "colors" | "sizes" | "fabrics" | "occasions"> & {key:string}>();
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [filters, setFilters] = useState<ProductFilters>({ sort: "newest", page: 1, pageSize: PAGE_SIZE });
-
-  // One effect = one fetch. When the page itself changes (another category / search),
-  // the filters are reset first and the fetch happens once with the fresh filters.
-  const pageKey = `${mode}|${slug}|${query}|${categoryParam}`;
-  const lastKey = useRef(pageKey);
+  const filters = readFilters(searchParams);
+  const pageKey = JSON.stringify([mode, slug, query, categoryParam]);
   const requestId = useRef(0);
+  const resolved = useRef<{key: string; value: Category | Collection} | null>(null);
+  function setFilters(next: typeof filters) {
+    setSearchParams(filterParams(searchParams, next));
+  }
 
   useEffect(() => {
-    if (lastKey.current !== pageKey) {
-      lastKey.current = pageKey;
-      const isDefault = filters.sort === "newest" && filters.page === 1 && Object.keys(filters).every((k) => ["sort", "page", "pageSize"].includes(k));
-      if (!isDefault) {
-        setFilters({ sort: "newest", page: 1, pageSize: PAGE_SIZE });
-        return;
-      }
-    }
     load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageKey, filters]);
+    return () => { requestId.current++; };
+  }, [pageKey, searchParams]);
 
-  function applyResult(res: { cards: ListingCard[]; total: number; colors: string[]; sizes: string[] }) {
+  function applyResult(res: ProductFilterResult) {
+    const last = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
+    if ((filters.page || 1) > last) {
+      setSearchParams(filterParams(searchParams, { ...filters, page: last }), { replace: true });
+      return;
+    }
     setCards(res.cards);
     setTotal(res.total);
-    setOptions({ key: pageKey, colors: res.colors, sizes: res.sizes });
+    setOptions({ key: pageKey, colors: res.colors, sizes: res.sizes, fabrics: res.fabrics, occasions: res.occasions });
   }
 
   async function load() {
@@ -69,11 +67,14 @@ export function ProductListingPage({ mode }: { mode: Mode }) {
     const stale = () => myId !== requestId.current;
     setLoading(true);
     setError(null);
+    const known = resolved.current?.key === pageKey ? resolved.current.value : null;
+    if (!known) setTaxonomy(null);
     try {
       if (mode === "category" && slug) {
-        const cat = await fetchCategoryBySlug(slug);
+        const cat = known ?? await fetchCategoryBySlug(slug);
         if (stale()) return;
         setTaxonomy(cat);
+        if (cat) resolved.current = {key: pageKey, value: cat};
         if (!cat) {
           setCards([]);
           setTotal(0);
@@ -83,7 +84,7 @@ export function ProductListingPage({ mode }: { mode: Mode }) {
         if (stale()) return;
         applyResult(res);
       } else if (mode === "collection" && slug) {
-        const col = await fetchCollectionBySlug(slug);
+        const col = known ?? await fetchCollectionBySlug(slug);
         if (stale()) return;
         if (!col) {
           // Old web address of a collection whose slug was corrected: send the visitor to the new one.
@@ -95,6 +96,7 @@ export function ProductListingPage({ mode }: { mode: Mode }) {
           }
         }
         setTaxonomy(col);
+        if (col) resolved.current = {key: pageKey, value: col};
         if (!col) {
           setCards([]);
           setTotal(0);
@@ -117,11 +119,14 @@ export function ProductListingPage({ mode }: { mode: Mode }) {
 
   // Colour / size choices come with every result and cover the whole category / collection, so picking one colour
   // does not make the other colours disappear from the list.
-  const availableColors = options.key === pageKey ? options.colors : [];
-  const availableSizes = options.key === pageKey ? options.sizes : [];
-  const filtersActive = !!(filters.color || filters.size || filters.inStockOnly || typeof filters.minPrice === "number" || typeof filters.maxPrice === "number");
+  const optionsForPage = options?.key === pageKey ? options : undefined;
+  const panel = <FilterPanel filters={filters} availableColors={optionsForPage?.colors ?? []}
+    availableSizes={optionsForPage?.sizes} fabrics={optionsForPage?.fabrics}
+    occasions={optionsForPage?.occasions} onChange={setFilters} />;
+  const filtersActive = !!(filters.fabric || filters.occasion || filters.color || filters.size || filters.inStockOnly || typeof filters.minPrice === "number" || typeof filters.maxPrice === "number");
 
-  const heading = mode === "search" ? `Search results for "${query}"` : taxonomy?.name || "Products";
+  const heading = mode !== "search" ? taxonomy?.name || "Products"
+    : query ? `Search results for "${query}"` : filters.fabric || filters.occasion || "All products";
   const previews = loading && mode === "category" && !filtersActive && filters.sort === "newest" && filters.page === 1
     ? Array.from(document.querySelectorAll<HTMLLinkElement>("link[data-category-cover]"))
         .filter(link => link.dataset.categoryCover === slug)
@@ -144,29 +149,51 @@ export function ProductListingPage({ mode }: { mode: Mode }) {
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
       <SEO title={heading} description={listingSeoDescription(heading, taxonomy?.description)} canonicalPath={mode === "search" ? "/search" : `/${mode}/${slug || ""}${mode === "category" ? "/all" : ""}`} />
-      <h1 className="mb-1 font-serif text-3xl font-semibold text-stone-900">{heading}</h1>
+      <h1 className="mb-1 break-words font-serif text-3xl font-semibold text-stone-900">{heading}</h1>
       {mode !== "search" && (taxonomy?.description || (loading && !taxonomy)) && (
         <p className="mb-6 min-h-5 max-w-2xl text-sm text-stone-600">{taxonomy?.description}</p>
       )}
-      {mode === "search" && !query && <p className="mb-6 text-sm text-stone-600">Type a search term to find products.</p>}
+      {mode === "search" && (
+        <form key={query} onSubmit={e => {
+          e.preventDefault();
+          setSearchParams({ q: String(new FormData(e.currentTarget).get("q") || "").trim() });
+        }} className="my-4 flex gap-2">
+          <input type="search" name="q" defaultValue={query} maxLength={80} aria-label="Search catalogue"
+            className="min-w-0 flex-1 rounded-full border px-4" placeholder="Search by style, fabric, colour or SKU" />
+          <button className="rounded-full bg-rose-900 px-5 py-2 text-white">Search</button>
+        </form>
+      )}
+      {filtersActive && <div className="my-4 flex flex-wrap items-center gap-2 text-sm">
+        {(["fabric","occasion","color","size","inStockOnly","minPrice","maxPrice"] as const).map(key => {
+          const value = filters[key];
+          if (value === undefined || value === false) return null;
+          const label = key === "inStockOnly" ? "In stock" : key === "minPrice" ? "From ₹" + value
+            : key === "maxPrice" ? "Up to ₹" + value : String(value);
+          return <button key={key} className="max-w-full break-words rounded-full bg-rose-50 px-3 py-2 text-rose-950"
+            aria-label={"Remove " + label} onClick={() => setFilters({...filters, [key]: undefined, page: 1})}>
+            {label} ×
+          </button>;
+        })}
+        <button onClick={() => setFilters({sort: filters.sort})} className="py-2 text-rose-900 underline">Clear filters</button>
+      </div>}
 
-      <div className="grid gap-8 md:grid-cols-[220px_1fr]">
+      <div className="grid grid-cols-1 gap-8 md:grid-cols-[220px_minmax(0,1fr)]">
         <aside className="hidden md:block">
-          <FilterPanel filters={filters} availableColors={availableColors} availableSizes={availableSizes} onChange={setFilters} />
+          {panel}
         </aside>
 
         <div>
           <h2 className="sr-only">Product results</h2>
-          <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-stone-600">{total} {total === 1 ? "product" : "products"}</p>
-            <SortDropdown value={filters.sort} onChange={(sort) => setFilters((f) => ({ ...f, sort, page: 1 }))} />
+            <SortDropdown value={filters.sort} onChange={(sort) => setFilters({ ...filters, sort, page: 1 })} />
           </div>
 
           <div className="mb-4 md:hidden">
             <details className="rounded-lg border border-stone-200 p-3">
               <summary className="cursor-pointer text-sm font-medium">Filters</summary>
               <div className="mt-3">
-                <FilterPanel filters={filters} availableColors={availableColors} availableSizes={availableSizes} onChange={setFilters} />
+                {panel}
               </div>
             </details>
           </div>
@@ -184,21 +211,23 @@ export function ProductListingPage({ mode }: { mode: Mode }) {
             </div>
           ) : <LoadingState label="Loading products…" />)}
           {error && <ErrorState message={error} onRetry={load} />}
-          {!loading && !error && mode === "collection" && total === 0 && !filtersActive && (
-            <div className="rounded-2xl border border-dashed border-stone-300 px-6 py-16 text-center">
-              <p className="text-xs font-semibold tracking-[0.3em] text-amber-800/80">{(taxonomy?.name || "").toUpperCase()}</p>
-              <h2 className="mt-2 font-serif text-3xl font-bold text-stone-900">Coming Soon</h2>
-              <p className="mt-2 text-sm text-stone-600">New styles are on their way. Please check back soon.</p>
+          {!loading && !error && total === 0 && (
+            <div className="rounded-2xl border border-dashed border-stone-300 px-6 py-12 text-center" role="status">
+              <h2 className="font-serif text-2xl">{filtersActive || query ? "No matching products" : "Coming Soon"}</h2>
+              <p className="my-3 text-sm">{filtersActive ? "Clear the filters to see more styles." : query ? "Try a shorter name, colour or SKU." : "Explore other styles while we prepare this range."}</p>
+              <Link to="/sitemap" className="text-rose-900 underline">Browse categories and collections</Link>
             </div>
           )}
-          {!loading && !error && !(mode === "collection" && total === 0 && !filtersActive) && <ProductGrid responsiveCards items={cards} eagerCount={2} />}
+          {!loading && !error && total > 0 && <ProductGrid responsiveCards items={cards} eagerCount={2} />}
 
           {!loading && !error && totalPages > 1 && (
-            <div className="mt-8 flex items-center justify-center gap-2">
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-1">
+              {pageLinks(totalPages, filters.page || 1).map((p) => (
                 <button
                   key={p}
-                  onClick={() => setFilters((f) => ({ ...f, page: p }))}
+                  aria-label={`Page ${p}`}
+                  aria-current={filters.page === p ? "page" : undefined}
+                  onClick={() => { setFilters({ ...filters, page: p }); window.scrollTo(0, 0); }}
                   className={`h-9 w-9 rounded-full text-sm ${
                     (filters.page || 1) === p ? "bg-rose-900 text-white" : "border border-stone-300 text-stone-600"
                   }`}

@@ -1,3 +1,4 @@
+import { prepareProduct } from "@/services/products";
 import { WishlistProvider } from "@/contexts/WishlistContext";
 import { ProductLoading } from "@/components/product/ProductLoading";
 import { lazy, Suspense } from "react";
@@ -17,6 +18,8 @@ import { ProductListingPage } from "@/pages/ProductListingPage";
 import CategoryPage from "@/pages/CategoryPage";
 
 import Home from "@/pages/Home";
+const SitemapPage = lazy(() => import("@/pages/SitemapPage"));
+const TrackOrderPage = lazy(() => import("@/pages/account/TrackOrderPage"));
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const RegisterPage = lazy(() => import("@/pages/RegisterPage"));
 const CartPage = lazy(() => import("@/pages/CartPage"));
@@ -26,7 +29,11 @@ const LegalPage = lazy(() => import("@/pages/LegalPage"));
 const InfoPage = lazy(() => import("@/pages/InfoPage"));
 const ForgotPasswordPage = lazy(() => import("@/pages/ForgotPasswordPage"));
 const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
-const ProductPage = lazy(() => import("@/pages/ProductPage"));
+const ProductPage = lazy(() => {
+  const match = /^\/products\/([a-z0-9_-]+)\/?$/i.exec(window.location.pathname);
+  if (match) prepareProduct(match[1]);
+  return import("@/pages/ProductPage");
+});
 const CheckoutPage = lazy(() => import("@/pages/CheckoutPage"));
 const OrderConfirmationPage = lazy(() => import("@/pages/OrderConfirmationPage"));
 const AccountPage = lazy(() => import("@/pages/account/AccountPage"));
@@ -72,6 +79,7 @@ export default function App() {
                   <Route path="category/:slug" element={<CategoryPage />} />
                   <Route path="category/:slug/all" element={<ProductListingPage mode="category" />} />
                   <Route path="collection/:slug" element={<ProductListingPage mode="collection" />} />
+                  <Route path="sitemap" element={<SitemapPage />} />
                   <Route path="search" element={<ProductListingPage mode="search" />} />
                   <Route path="products/:slug" element={<Suspense fallback={<ProductLoading />}><ProductPage /></Suspense>} />
                   <Route path="cart" element={<CartPage />} />
@@ -90,6 +98,7 @@ export default function App() {
                   <Route element={<ProtectedRoute />}>
                     <Route path="checkout" element={<CheckoutPage />} />
                     <Route path="order-confirmation/:orderId" element={<OrderConfirmationPage />} />
+                    <Route path="track-order" element={<TrackOrderPage />} />
                     <Route path="account" element={<AccountPage />} />
                     <Route path="account/orders" element={<OrdersPage />} />
                     <Route path="account/orders/:orderId" element={<OrderDetailPage />} />

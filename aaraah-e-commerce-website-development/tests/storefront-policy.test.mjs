@@ -79,3 +79,14 @@ test("published terms agree across customer surfaces", () => {
   }
   assert.match(read("supabase/functions/send-shipped-email/index.ts"), /4–6 calendar days after dispatch/);
 });
+
+test("customer sitemap is public, order lookup stays protected and out of XML", () => {
+  const routes = read("src/App.tsx");
+  const xml = read("api/sitemap.js");
+  assert.match(xml, /"\/sitemap"/);
+  assert.doesNotMatch(xml, /track-order/);
+  assert.match(routes, /path="sitemap"/);
+  assert.match(routes, /<Route element=\{<ProtectedRoute \/>\}>\s*([^]*?)path="track-order"/);
+  assert.match(read("src/components/ui/SEO.tsx"), /"\/track-order"/);
+  assert.equal(visit("https://www.aaraah.in/sitemap", {getItem(){},setItem(){}}), "https://aaraah.in/sitemap");
+});

@@ -1,3 +1,4 @@
+import { choices, hasValue, matchesVariant, words } from "@/lib/discovery";
 import { supabase } from "@/lib/supabase";
 import { resizeImage } from "@/lib/imageResize";
 import { THUMB_SIDE, THUMB_QUALITY } from "@/lib/thumb";
@@ -73,7 +74,7 @@ async function readPages<T extends { id: string }>(fetchPage: (after: string | n
   }
 }
 
-async function loadCardFeed(): Promise<ProductWithVariants[]> {
+export async function loadCardFeed(): Promise<ProductWithVariants[]> {
   if (feedCache && Date.now() - feedCache.at < FEED_TTL_MS) return feedCache.data;
   if (!feedInflight) {
     feedInflight = (async () => {
@@ -85,6 +86,7 @@ async function loadCardFeed(): Promise<ProductWithVariants[]> {
           return query;
         });
       }
+      data = data.map(sortVariantImages);
       feedCache = { at: Date.now(), data };
       return data;
     })().finally(() => {
@@ -108,6 +110,8 @@ export interface ProductFilters {
   categorySlug?: string;
   collectionSlug?: string;
   search?: string;
+  fabric?: string;
+  occasion?: string;
   color?: string;
   size?: string;
   minPrice?: number;
@@ -132,6 +136,8 @@ export interface ProductFilterResult {
   /** Colour / size choices of the WHOLE category or collection (not narrowed by the colour/size/price/stock filters). */
   colors: string[];
   sizes: string[];
+  fabrics: string[];
+  occasions: string[];
 }
 
 
@@ -222,13 +228,37 @@ export function productColors(product: ProductWithVariants): { color: string; he
   return Array.from(seen.entries()).map(([color, hex]) => ({ color, hex }));
 }
 
+async function lookupText(term: string) {
+  const ids = (table: string, column: string) => readPages<{ id: string }>(after => {
+    let query = supabase.from(table).select("id").eq("active", true)
+      .ilike(column, "%" + term + "%").order("id").limit(500);
+    if (after) query = query.gt("id", after);
+    return query;
+  });
+  const [p,v] = await Promise.all([ids("products","description"), ids("product_variants","search_keywords")]);
+  return { products: new Set(p.map(x => x.id)), variants: new Set(v.map(x => x.id)) };
+}
+
+let previous: { term: string; at: number; request: ReturnType<typeof lookupText> } | undefined;
+function textHits(raw: string) {
+  const term = raw.replace(/[%_*\\]/g, " ").trim().toLowerCase();
+  if (!previous || term !== previous.term || Date.now() - previous.at >= FEED_TTL_MS) {
+    const request = lookupText(term).catch(error => {
+      if (previous?.request === request) previous = undefined;
+      throw error;
+    });
+    previous = { term, at: Date.now(), request };
+  }
+  return previous.request;
+}
+
 export async function fetchProducts(filters: ProductFilters = {}, resolved: { categoryId?: string; collectionId?: string } = {}): Promise<ProductFilterResult> {
   const { categorySlug, collectionSlug, search, page = 1, pageSize = 24 } = filters;
-  const empty: ProductFilterResult = { cards: [], total: 0, colors: [], sizes: [] };
+  const empty: ProductFilterResult = { cards: [], total: 0, colors: [], sizes: [], fabrics: [], occasions: [] };
 
   // Category / collection pages: ONE lean list of all cards (the same list Home uses: from our own server's
   // 2-minute cache, never a per-visitor Supabase download) and every filter / sort / page is done here, per COLOUR.
-  // Search keeps asking the database (it also looks inside descriptions), with the same lean fields.
+  // Search reuses this feed and supplements it with description and keyword IDs.
   let categoryId: string | null = resolved.categoryId ?? null;
   if (categorySlug && !categoryId) {
     const { data: cat, error } = await supabase.from("categories").select("id").eq("slug", categorySlug).eq("active", true).maybeSingle();
@@ -244,53 +274,33 @@ export async function fetchProducts(filters: ProductFilters = {}, resolved: { ca
     collectionId = col.id;
   }
 
-  // Remove characters that have a special meaning inside the PostgREST filter string.
-  const safeSearch = (search || "").replace(/[,()%*\\"':;]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
-
-  let parents: ProductWithVariants[];
-  if (safeSearch) {
-    const [direct, keywordRows] = await Promise.all([
-      readPages<ProductWithVariants>((after) => {
-        let query = supabase.from("products").select(CARD_LITE_SELECT).eq("active", true)
-          .or(`name.ilike.%${safeSearch}%,brand.ilike.%${safeSearch}%,description.ilike.%${safeSearch}%`)
-          .order("id").limit(500);
-        if (categoryId) query = query.eq("category_id", categoryId);
-        if (after) query = query.gt("id", after);
-        return query;
-      }),
-      readPages<{ id: string; product_id: string }>((after) => {
-        let query = supabase.from("product_variants").select("id,product_id").eq("active", true)
-          .ilike("search_keywords", `%${safeSearch}%`).order("id").limit(500);
-        if (after) query = query.gt("id", after);
-        return query;
-      }),
-    ]);
-    const byId = new Map(direct.map((p) => [p.id, p]));
-    const keywordParents = [...new Set(keywordRows.map((r) => r.product_id))].filter((id) => !byId.has(id));
-    for (let i = 0; i < keywordParents.length; i += 50) {
-      const ids = keywordParents.slice(i, i + 50);
-      const matches = await readPages<ProductWithVariants>((after) => {
-        let query = supabase.from("products").select(CARD_LITE_SELECT).eq("active", true).in("id", ids).order("id").limit(500);
-        if (categoryId) query = query.eq("category_id", categoryId);
-        if (after) query = query.gt("id", after);
-        return query;
-      });
-      matches.forEach((p) => byId.set(p.id, p));
-    }
-    parents = [...byId.values()];
-  } else {
-    parents = (await loadCardFeed()).slice().sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
-  }
+  // Search the shared feed for mixed terms (colour + fabric + name). Only
+  // request IDs for text not in the feed, once per submitted query.
+  const term = (search || "").trim().slice(0,80);
+  const tokens = words(term);
+  if (term && !tokens.length) return empty;
+  const [feed, extra] = await Promise.all([loadCardFeed(), term ? textHits(term) : null]);
+  let parents = feed.filter(p => p.active);
   if (categoryId) parents = parents.filter((p) => p.category_id === categoryId);
 
   // Every active colour of every design (variation colours included); they are merged into ONE card per
   // Main Color further down, after the filters have picked the matching colours.
-  let rows: { product: ProductWithVariants; variant: ProductVariant }[] = parents.map(sortVariantImages).flatMap((p) =>
+  let rows: { product: ProductWithVariants; variant: ProductVariant }[] = parents.flatMap((p) =>
     p.variants
       .filter((v) => v.active && (!collectionId || variantCollectionId(p, v) === collectionId))
       .map((variant) => ({ product: p, variant }))
   );
 
+  if (extra) {
+    const sku = term.toLowerCase();
+    const exact = rows.filter(({variant}) => variant.sku?.toLowerCase() === sku);
+    rows = exact.length ? exact : rows.filter(({product, variant}) =>
+      extra.products.has(product.id) || extra.variants.has(variant.id) ||
+      product.name.toLowerCase().includes(sku) || product.brand?.toLowerCase().includes(sku) ||
+      matchesVariant(tokens, product, variant));
+  }
+  const fabrics = choices(rows.map(r => r.variant.fabric_type));
+  const occasions = choices(rows.map(r => r.variant.best_for));
   // Only explicitly assigned Main Colors are filter options.
   const mainColors = new Set<string>();
   for (const { variant } of rows) {
@@ -299,6 +309,8 @@ export async function fetchProducts(filters: ProductFilters = {}, resolved: { ca
   const colors = Array.from(mainColors).sort((a, b) => a.localeCompare(b));
   const sizes = collectSizes(rows.map(({ variant }) => variant));
 
+  if (filters.fabric || filters.occasion) rows = rows.filter(({variant}) =>
+    hasValue(variant.fabric_type, filters.fabric) && hasValue(variant.best_for, filters.occasion));
   if (filters.color) {
     const want = filters.color.trim().toLowerCase();
     rows = rows.filter(({ variant }) =>
@@ -337,10 +349,25 @@ export async function fetchProducts(filters: ProductFilters = {}, resolved: { ca
   }
 
   const start = (page - 1) * pageSize;
-  return { cards: cards.slice(start, start + pageSize), total: cards.length, colors, sizes };
+  return { cards: cards.slice(start, start + pageSize), total: cards.length, colors, sizes, fabrics, occasions };
 }
 
-export async function fetchProductBySlug(slug: string): Promise<ProductWithVariants | null> {
+// Start the product read while the route chunk downloads. Consume it once;
+// subsequent visits still fetch current stock and prices.
+let opening: {slug: string; at: number; result: Promise<ProductWithVariants | null>} | undefined;
+export function prepareProduct(slug: string) {
+  const result = readProduct(slug);
+  opening = {slug, at: Date.now(), result};
+  result.catch(() => { if (opening?.result === result) opening = undefined; });
+}
+
+export function fetchProductBySlug(slug: string) {
+  const pending = opening;
+  opening = undefined;
+  return pending && pending.slug === slug && Date.now() - pending.at < 10000 ? pending.result : readProduct(slug);
+}
+
+async function readProduct(slug: string): Promise<ProductWithVariants | null> {
   const { data, error } = await supabase.from("products").select(PRODUCT_SELECT).eq("slug", slug).eq("active", true).maybeSingle();
   if (error) throw error;
   if (!data) return null;
@@ -466,7 +493,7 @@ export async function fetchHomeFeed(
   const pool: SimilarItem[] = [];
   let hasPurchasableProducts = false;
   const byCollection = new Map<string, SimilarItem[]>();
-  data.map(sortVariantImages).forEach((product) => {
+  data.forEach((product) => {
     if (categoryId && product.category_id !== categoryId) return; // category page: only this category
     const active = product.variants.filter((v) => v.active && v.is_available && v.stock_quantity > 0);
     if (active.length) hasPurchasableProducts = true;

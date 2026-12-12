@@ -3,6 +3,7 @@ import type { ProductFilters } from "@/services/products";
 const PRICE_RANGES: { label: string; min?: number; max?: number }[] = [
   { label: "All prices" },
   { label: "Under ₹1,000", max: 999.99 },
+  { label: "Under ₹3,000", max: 2999.99 },
   { label: "₹1,000 to under ₹3,000", min: 1000, max: 2999.99 },
   { label: "₹3,000 to under ₹5,000", min: 3000, max: 4999.99 },
   { label: "₹5,000 and above", min: 5000 },
@@ -12,16 +13,34 @@ export function FilterPanel({
   filters,
   availableColors,
   availableSizes = [],
+  fabrics = [], occasions = [],
   onChange,
 }: {
   filters: ProductFilters;
   availableColors: string[];
   /** Size section only renders when the products on this page actually have sizes. */
   availableSizes?: string[];
+  fabrics?: string[];
+  occasions?: string[];
   onChange: (next: ProductFilters) => void;
 }) {
   return (
     <div className="space-y-6">
+      {(["fabric", "occasion"] as const).map(key => {
+        const items = key === "fabric" ? fabrics : occasions;
+        const title = key === "fabric" ? "Fabric" : "Occasion";
+        const selected = filters[key];
+        if (!items.length && !selected) return null;
+        return <label key={key} className="block text-sm font-semibold">
+          {title}
+          <select className="mt-2 block w-full rounded-md border bg-white p-2 font-normal"
+            value={selected || ""} onChange={e => onChange({...filters, [key]: e.target.value || undefined, page: 1})}>
+            <option value="">All {title.toLowerCase()}s</option>
+            {selected && !items.includes(selected) && <option>{selected}</option>}
+            {items.map(item => <option key={item}>{item}</option>)}
+          </select>
+        </label>;
+      })}
       <div>
         <h2 className="mb-2 text-sm font-semibold text-stone-900">Price</h2>
         <div className="space-y-1.5">
