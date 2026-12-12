@@ -40,7 +40,7 @@ export function VariantSelector({
               } ${outOfStock ? "opacity-50" : ""}`}
             >
               {thumb ? (
-                <img src={thumb} alt={v.color || "Variant"} loading="lazy" className="h-full w-full object-cover" />
+                <img width={80} height={107} src={thumb} alt={v.color || "Variant"} loading="lazy" className="h-full w-full object-cover" />
               ) : (
                 <span className="absolute inset-0" style={{ backgroundColor: v.color_hex || "#ddd" }} />
               )}

@@ -15,7 +15,7 @@ const ENABLED = import.meta.env.VITE_IMG_PROXY === "1";
 const PREFIX = `${BASE}/storage/v1/object/public/`;
 
 /** Only our proxy understands these sizes. Leave third-party URLs intact. */
-export function displayPhoto(url: string, width: 144 | 400 | 800): string {
+export function displayPhoto(url: string, width: 144 | 320 | 400 | 720 | 800): string {
   const src = imgSrc(url);
   return src.startsWith("/img/") && !/[?#]/.test(src) ? src + "?w=" + width : src;
 }

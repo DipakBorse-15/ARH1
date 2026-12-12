@@ -93,7 +93,7 @@ export function Header() {
 
         <Link to="/" className="mr-1 flex h-[54px] shrink-0 items-center gap-2 md:h-[72px]">
           {settings?.logo_url ? (
-            <img src={displayPhoto(settings.logo_url, 400)} alt={settings.site_name || siteConfig.name} className="h-[54px] w-auto object-contain md:h-[72px]" />
+            <img width={144} height={144} src={displayPhoto(settings.logo_url, /^\/(products|category)\//.test(pathname) ? 144 : 400)} alt={settings.site_name || siteConfig.name} className="h-[54px] w-auto object-contain md:h-[72px]" />
           ) : (
             <span className="font-serif text-2xl font-bold tracking-wide text-rose-900">
               {settings?.site_name || siteConfig.name}

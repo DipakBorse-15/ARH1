@@ -18,7 +18,7 @@ const waiting = [];
 let active = 0;
 let engine;
 export async function sizedPhoto(source, width, key, save) {
-  if (![144, 400, 800].includes(width) || !/^image\/(jpeg|png|webp)$/.test(source.type)) return source;
+  if (![144, 320, 400, 720, 800].includes(width) || !/^image\/(jpeg|png|webp)$/.test(source.type)) return source;
   if (jobs.has(key)) return jobs.get(key);
   if (jobs.size >= 15) return source;
   const job = (async () => {
@@ -32,7 +32,7 @@ export async function sizedPhoto(source, width, key, save) {
       const meta = await image.metadata();
       if (!["jpeg","png","webp"].includes(meta.format) || meta.pages > 1 || meta.width <= width) return source;
       const bytes = await image.rotate().resize({ width, withoutEnlargement: true })
-        .webp({ quality: width === 144 ? 78 : 85, effort: 2 }).toBuffer();
+        .webp({ quality: width === 320 ? 77 : width === 720 ? 81 : width === 144 ? 78 : 85, effort: 2 }).toBuffer();
       return bytes.length < source.size ? save(key, "image/webp", bytes) : source;
     } catch {
       return source;
@@ -44,4 +44,31 @@ export async function sizedPhoto(source, width, key, save) {
   });
   jobs.set(key, job);
   return job;
+}
+
+// Mirror the listing's newest-first order and one representative per main colour.
+// The feed already has its images in display order. Never mutate that shared cache.
+export function categoryCovers(products, categoryId, prefix) {
+  if (!categoryId || !prefix) return [];
+  const time = v => Date.parse(v.created_at) || 0;
+  const unavailable = v => Number(!(v.is_available && v.stock_quantity > 0));
+  const covers = products.filter(p => p.active && p.category_id === categoryId)
+    .sort((a, b) => time(b) - time(a))
+    .flatMap(p => {
+      const groups = new Map();
+      const variants = (p.variants || []).filter(v => v.active)
+        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+      for (const v of variants) {
+        const key = (v.color_group?.trim() || v.color?.trim() || v.id).toLowerCase().replace(/\s+/g, " ");
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(v);
+      }
+      return Array.from(groups.values(), group => group.sort((a, b) =>
+        unavailable(a) - unavailable(b) || Number(!a.images?.length) - Number(!b.images?.length) ||
+        (a.sort_order ?? 0) - (b.sort_order ?? 0) || time(a) - time(b))[0]);
+    })
+    .sort((a, b) => time(b) - time(a)).slice(0, 2);
+  const urls = covers.map(v => v.images?.[0]?.thumb_url || v.images?.[0]?.url);
+  if (!urls.every(u => u?.startsWith(prefix + "product-images/") && !/[?#]/.test(u))) return [];
+  return urls.map(u => "/img/" + u.slice(prefix.length));
 }

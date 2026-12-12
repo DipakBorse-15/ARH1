@@ -464,7 +464,7 @@ export default function ProductPage() {
       {similar.length > 0 && (
         <section className="mt-16">
           <h2 className="mb-6 font-serif text-2xl font-semibold text-stone-900">You may also like</h2>
-          <ProductGrid items={similar} />
+          <ProductGrid responsiveCards items={similar} />
         </section>
       )}
     </div>

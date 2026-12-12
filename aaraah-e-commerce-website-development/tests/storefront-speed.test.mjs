@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { apexLocation, sizedPhoto } from "../hostinger/storefront.js";
+import { apexLocation, sizedPhoto, categoryCovers } from "../hostinger/storefront.js";
 
 const path = "/products/georgette-solid-embellished-temple-border-saree-111s101?variant=111S102&tag=a%2Bb&tag=c";
 const visit = (host, method = "GET", forwarded, url = path) =>
@@ -41,4 +41,27 @@ test("overlapping thumbnail requests share one correctly sized WebP", async t =>
   assert.ok(a.buf.length < buf.length);
   const meta = await sharp(a.buf).metadata();
   assert.deepEqual([meta.width, meta.height], [144, 192]);
+});
+
+test("category hints select the available colour representative and respect newest order", () => {
+  const prefix = "https://store.example/public/";
+  const variant = (id, color, year, stock = 1) => ({
+    id, color, active: true, created_at: year, is_available: true, stock_quantity: stock,
+    images: [{ thumb_url: prefix + "product-images/" + id }]
+  });
+  const variants = [variant("a", "Blue", "2023"), variant("b", "Red", "2025"),
+    variant("c", " red ", "2026", 0), variant("d", "Green", "2024")];
+  const parent = { active: true, category_id: "s", variants };
+  const products = [{ ...parent, category_id: "k", variants: [variant("e", "Grey", "2026")] }, parent];
+  const before = JSON.stringify(products);
+  assert.deepEqual(categoryCovers(products, "s", prefix), ["/img/product-images/b", "/img/product-images/d"]);
+  assert.equal(JSON.stringify(products), before);
+  assert.deepEqual(categoryCovers(products, "empty", prefix), []);
+});
+
+test("missing or external category photos do not generate misleading hints", () => {
+  const p = { active: true, category_id: "s", variants: [{ active: true, id: "v", images: [] }] };
+  assert.deepEqual(categoryCovers([p], "s", "https://store.example/"), []);
+  p.variants[0].images.push({ url: "https://other.example/photo" });
+  assert.deepEqual(categoryCovers([p], "s", "https://store.example/"), []);
 });

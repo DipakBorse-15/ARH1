@@ -122,6 +122,10 @@ export function ProductListingPage({ mode }: { mode: Mode }) {
   const filtersActive = !!(filters.color || filters.size || filters.inStockOnly || typeof filters.minPrice === "number" || typeof filters.maxPrice === "number");
 
   const heading = mode === "search" ? `Search results for "${query}"` : taxonomy?.name || "Products";
+  const previews = loading && mode === "category" && !filtersActive && filters.sort === "newest" && filters.page === 1
+    ? Array.from(document.querySelectorAll<HTMLLinkElement>("link[data-category-cover]"))
+        .filter(link => link.dataset.categoryCover === slug)
+    : [];
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   if (mode === "category" && slug && LEGACY_CATEGORY_SLUGS[slug]) {
@@ -142,9 +146,9 @@ export function ProductListingPage({ mode }: { mode: Mode }) {
       <SEO title={heading} description={listingSeoDescription(heading, taxonomy?.description)} canonicalPath={mode === "search" ? "/search" : `/${mode}/${slug || ""}${mode === "category" ? "/all" : ""}`} />
       <h1 className="mb-1 font-serif text-3xl font-semibold text-stone-900">{heading}</h1>
       {mode !== "search" && (taxonomy?.description || (loading && !taxonomy)) && (
-        <p className="mb-6 min-h-5 max-w-2xl text-sm text-stone-500">{taxonomy?.description}</p>
+        <p className="mb-6 min-h-5 max-w-2xl text-sm text-stone-600">{taxonomy?.description}</p>
       )}
-      {mode === "search" && !query && <p className="mb-6 text-sm text-stone-500">Type a search term to find products.</p>}
+      {mode === "search" && !query && <p className="mb-6 text-sm text-stone-600">Type a search term to find products.</p>}
 
       <div className="grid gap-8 md:grid-cols-[220px_1fr]">
         <aside className="hidden md:block">
@@ -152,8 +156,9 @@ export function ProductListingPage({ mode }: { mode: Mode }) {
         </aside>
 
         <div>
+          <h2 className="sr-only">Product results</h2>
           <div className="mb-4 flex items-center justify-between gap-3">
-            <p className="text-sm text-stone-500">{total} {total === 1 ? "product" : "products"}</p>
+            <p className="text-sm text-stone-600">{total} {total === 1 ? "product" : "products"}</p>
             <SortDropdown value={filters.sort} onChange={(sort) => setFilters((f) => ({ ...f, sort, page: 1 }))} />
           </div>
 
@@ -166,16 +171,27 @@ export function ProductListingPage({ mode }: { mode: Mode }) {
             </details>
           </div>
 
-          {loading && <LoadingState label="Loading products…" />}
+          {loading && (previews.length ? (
+            <div role="status" className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
+              <span className="sr-only">Loading products…</span>
+              {previews.map((link, i) => (
+                <div key={i} className="overflow-hidden rounded-2xl border border-stone-200">
+                  <img src={link.href} srcSet={link.imageSrcset} sizes={link.imageSizes} width={480} height={640}
+                    alt="" fetchPriority="high" loading="eager" className="aspect-[3/4] w-full object-cover object-top" />
+                  <div className="h-24" />
+                </div>
+              ))}
+            </div>
+          ) : <LoadingState label="Loading products…" />)}
           {error && <ErrorState message={error} onRetry={load} />}
           {!loading && !error && mode === "collection" && total === 0 && !filtersActive && (
             <div className="rounded-2xl border border-dashed border-stone-300 px-6 py-16 text-center">
               <p className="text-xs font-semibold tracking-[0.3em] text-amber-800/80">{(taxonomy?.name || "").toUpperCase()}</p>
               <h2 className="mt-2 font-serif text-3xl font-bold text-stone-900">Coming Soon</h2>
-              <p className="mt-2 text-sm text-stone-500">New styles are on their way. Please check back soon.</p>
+              <p className="mt-2 text-sm text-stone-600">New styles are on their way. Please check back soon.</p>
             </div>
           )}
-          {!loading && !error && !(mode === "collection" && total === 0 && !filtersActive) && <ProductGrid items={cards} eagerCount={4} />}
+          {!loading && !error && !(mode === "collection" && total === 0 && !filtersActive) && <ProductGrid responsiveCards items={cards} eagerCount={2} />}
 
           {!loading && !error && totalPages > 1 && (
             <div className="mt-8 flex items-center justify-center gap-2">

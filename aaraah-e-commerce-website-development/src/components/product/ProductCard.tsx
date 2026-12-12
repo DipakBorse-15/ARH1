@@ -12,7 +12,7 @@ import { ratingFor, useRatingSummary } from "@/services/ratings";
  * (possibly multi-colour) product this card represents — pass it explicitly
  * when flattening a product's variants into individual grid cards.
  */
-export function ProductCard({ product, variant, eager = false }: { product: ProductWithVariants; variant?: ProductVariant; eager?: boolean }) {
+export function ProductCard({ product, variant, eager = false, responsive = false }: { responsive?: boolean; product: ProductWithVariants; variant?: ProductVariant; eager?: boolean }) {
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   // 2nd photo is fetched only once the mouse first touches the card (no extra image traffic otherwise; phones never load it).
@@ -54,6 +54,8 @@ export function ProductCard({ product, variant, eager = false }: { product: Prod
             <img
               key={src}
               src={src}
+              srcSet={responsive && src.endsWith("?w=400") ? src.slice(0, -3) + "320 320w, " + src + " 400w" : undefined}
+              sizes={responsive ? "(max-width: 639px) calc(50vw - 24px), 400px" : undefined}
               alt={image.alt_text || product.name}
               loading={eager ? "eager" : "lazy"}
               fetchPriority={eager ? "high" : undefined}
@@ -70,6 +72,7 @@ export function ProductCard({ product, variant, eager = false }: { product: Prod
               <img
                 key={src2}
                 src={src2}
+                width={480} height={640}
                 alt=""
                 aria-hidden="true"
                 decoding="async"

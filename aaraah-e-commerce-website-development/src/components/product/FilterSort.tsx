@@ -23,7 +23,7 @@ export function FilterPanel({
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="mb-2 text-sm font-semibold text-stone-900">Price</h3>
+        <h2 className="mb-2 text-sm font-semibold text-stone-900">Price</h2>
         <div className="space-y-1.5">
           {PRICE_RANGES.map((r) => {
             const isActive = filters.minPrice === r.min && filters.maxPrice === r.max;
@@ -45,7 +45,7 @@ export function FilterPanel({
 
       {availableColors.length > 0 && (
         <div>
-          <h3 className="mb-2 text-sm font-semibold text-stone-900">Colour</h3>
+          <h2 className="mb-2 text-sm font-semibold text-stone-900">Colour</h2>
           <div className="flex flex-wrap gap-2">
             <button
               aria-pressed={!filters.color}
@@ -74,7 +74,7 @@ export function FilterPanel({
 
       {availableSizes.length > 0 && (
         <div>
-          <h3 className="mb-2 text-sm font-semibold text-stone-900">Size</h3>
+          <h2 className="mb-2 text-sm font-semibold text-stone-900">Size</h2>
           <div className="flex flex-wrap gap-2">
             <button
               aria-pressed={!filters.size}

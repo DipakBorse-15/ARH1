@@ -11,7 +11,7 @@
 //   4. Canonicalise only explicit www requests. Hostinger handles HTTPS.
 //
 // Start command on Hostinger:  node hostinger/server.js      (Build command: npm run build)
-import { apexLocation, sizedPhoto } from "./storefront.js";
+import { apexLocation, sizedPhoto, categoryCovers } from "./storefront.js";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -439,7 +439,7 @@ async function serveImage(req, res, pathname, width) {
   const upstreamUrl = `${STORAGE_PREFIX}${bucket}/${filePart}`;
   const key = `${bucket}/${decoded}`;
 
-  const sizeKey = [144, 400, 800].includes(width) ? "webp-v1:" + width + ":" + key : "";
+  const sizeKey = [144, 320, 400, 720, 800].includes(width) ? "webp-v1:" + width + ":" + key : "";
   const resized = sizeKey && readCached(sizeKey);
   let entry = resized || readCached(key);
   const hit = !!entry;
@@ -666,7 +666,7 @@ async function getTaxonomySeo(table, slug) {
     const previous = hit?.rows || new Map();
     hit = { rows: previous, expires: Date.now() + 60_000, pending: null };
     taxonomySeo.set(table, hit);
-    hit.pending = fetch(`${SUPABASE_URL}/rest/v1/${table}?select=slug,name,description&active=eq.true&order=slug`, {
+    hit.pending = fetch(`${SUPABASE_URL}/rest/v1/${table}?select=id,slug,name,description&active=eq.true&order=slug`, {
       headers: sbHeaders(key), signal: AbortSignal.timeout(1000),
     })
       .then(async (response) => {
@@ -692,6 +692,15 @@ async function withPageMetadata(html, clean) {
     const [, kind, slug, all] = taxonomy;
     const row = await getTaxonomySeo(kind === "category" ? "categories" : "collections", slug);
     if (row) {
+      if (kind === "category" && all && process.env.VITE_IMG_PROXY === "1" &&
+          feedState && Date.now() - feedState.at < FEED_TTL_MS) {
+        const covers = categoryCovers(feedState.products, row.id, STORAGE_PREFIX);
+        const tags = covers.map(src => {
+          const url = escAttr(src);
+          return `<link rel="preload" as="image" data-category-cover="${escAttr(slug)}" href="${url}?w=400" imagesrcset="${url}?w=320 320w, ${url}?w=400 400w" imagesizes="(max-width: 639px) calc(50vw - 24px), 400px" fetchpriority="high" />`;
+        });
+        html = html.replace(/<meta name="viewport"[^>]*>/, tag => [tag, ...tags].join("\n"));
+      }
       const name = row.name;
       const title = kind === "category" && !all ? categorySeoTitle(name) : name;
       details = [title, listingSeoDescription(name, row.description)];
@@ -802,7 +811,13 @@ function injectProductHead(html, d) {
   const prefix = SUPABASE_URL.replace(/\/+$/, "") + "/storage/v1/object/public/";
   const preload = process.env.VITE_IMG_PROXY === "1" && SUPABASE_URL && d.image?.startsWith(prefix)
     ? `<link rel="preload" as="image" data-product-cover data-design="${e(d.slug)}" data-variant="${e(d.jsonLd.sku || "")}" href="/img/${e(d.image.slice(prefix.length))}" fetchpriority="high" />` : "";
-  if (preload) out = out.replace(/<meta name="viewport"[^>]*>/, tag => tag + "\n" + preload);
+  if (preload) {
+    const tags = /[?#]/.test(d.image) ? preload : [
+      preload.replace('href="', 'media="(max-width: 767px)" href="').replace('" fetchpriority=', '?w=720" fetchpriority='),
+      preload.replace('href="', 'media="(min-width: 768px)" href="'),
+    ].join("\n");
+    out = out.replace(/<meta name="viewport"[^>]*>/, tag => tag + "\n" + tags);
+  }
   const head = [
     `<title>${e(d.title)}</title>`,
     `<meta name="description" content="${e(d.description)}" />`,

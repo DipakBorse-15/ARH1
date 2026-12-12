@@ -1,7 +1,7 @@
 import { thumbUrl } from "@/lib/thumb";
 import { useEffect, useState } from "react";
 import type { ProductImage } from "@/types";
-import { imgSrc } from "@/lib/imgProxy";
+import { displayPhoto, imgSrc } from "@/lib/imgProxy";
 
 export function ProductGallery({ images, alt }: { images: ProductImage[]; alt: string }) {
   const [active, setActive] = useState(0);
@@ -34,16 +34,18 @@ export function ProductGallery({ images, alt }: { images: ProductImage[]; alt: s
       </div>
       <div className="min-w-0 flex-1 overflow-hidden rounded-2xl bg-stone-100">
         {/* Keep the first photo visible as soon as it decodes. */}
-        <img
-          key={current.id}
-          src={imgSrc(current.url)}
-          loading="eager"
-          fetchPriority="high"
-          width={600}
-          height={800}
-          alt={current.alt_text || alt}
-          className={`aspect-[3/4] h-auto w-full object-cover ${active ? "animate-fade-in" : ""}`}
-        />
+        <picture key={current.id}>
+          <source media="(max-width: 767px)" srcSet={displayPhoto(current.url, 720)} />
+          <img
+            src={imgSrc(current.url)}
+            loading="eager"
+            fetchPriority="high"
+            width={600}
+            height={800}
+            alt={current.alt_text || alt}
+            className={`aspect-[3/4] h-auto w-full object-cover ${active ? "animate-fade-in" : ""}`}
+          />
+        </picture>
       </div>
     </div>
   );
