@@ -20,13 +20,15 @@ export function ProductGallery({ images, alt }: { images: ProductImage[]; alt: s
         {images.map((img, idx) => (
           <button
             key={img.id}
+            type="button"
+            aria-pressed={idx === active}
             onClick={() => setActive(idx)}
             aria-label={`View image ${idx + 1}`}
             className={`aspect-[3/4] w-14 flex-shrink-0 overflow-hidden rounded-lg border-2 bg-stone-100 ${
               idx === active ? "border-rose-900" : "border-transparent"
             }`}
           >
-            <img src={thumbUrl(img)} alt={img.alt_text || alt} className="h-full w-full object-contain" loading="lazy" />
+            <img src={thumbUrl(img, 144)} width={56} height={75} alt="" className="h-full w-full object-contain" loading={idx < 5 ? "eager" : "lazy"} fetchPriority="low" />
           </button>
         ))}
       </div>
@@ -35,6 +37,7 @@ export function ProductGallery({ images, alt }: { images: ProductImage[]; alt: s
         <img
           key={current.id}
           src={imgSrc(current.url)}
+          loading="eager"
           fetchPriority="high"
           width={600}
           height={800}

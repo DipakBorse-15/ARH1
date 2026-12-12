@@ -1,4 +1,4 @@
-// AARAAH on Hostinger (Node.js web app). No extra npm packages: only Node's built-in modules.
+// AARAAH on Hostinger (Node.js web app). Image resizing is optional and falls back to the original photo.
 //
 // What this one small server does (it replaced Vercel):
 //   1. Serves the built website from ../dist and gives every other page the index.html (so refresh never 404s).
@@ -8,9 +8,10 @@
 //      every 2 minutes for ALL visitors together (not once per visitor), so traffic growth cannot grow Supabase egress.
 //   3. /img/<bucket>/<file>  -> the photo from Supabase Storage, kept on THIS server's disk after the first visit.
 //      Each photo leaves Supabase only once, so Supabase "egress" stops growing with traffic.
-//   4. (www / https redirects are left to Hostinger.)
+//   4. Canonicalise only explicit www requests. Hostinger handles HTTPS.
 //
 // Start command on Hostinger:  node hostinger/server.js      (Build command: npm run build)
+import { apexLocation, sizedPhoto } from "./storefront.js";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -366,6 +367,10 @@ async function downloadToCache(key, upstreamUrl) {
   const type = String(upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
   if (!type.startsWith("image/")) throw new Error(`not an image: ${type}`);
   const buf = await readImageBody(upstream, IMG_MAX_BYTES);
+  return storeImage(key, type, buf);
+}
+
+function storeImage(key, type, buf) {
   const p = cachePaths(key);
   const entry = { ...p, type, size: buf.length, buf };
   if (cacheReady) {
@@ -412,7 +417,7 @@ function scheduleTrim() {
   trimTimer.unref();
 }
 
-async function serveImage(req, res, pathname) {
+async function serveImage(req, res, pathname, width) {
   // pathname = /img/<bucket>/<file path>
   const rest = pathname.slice("/img/".length);
   const slash = rest.indexOf("/");
@@ -434,7 +439,9 @@ async function serveImage(req, res, pathname) {
   const upstreamUrl = `${STORAGE_PREFIX}${bucket}/${filePart}`;
   const key = `${bucket}/${decoded}`;
 
-  let entry = readCached(key);
+  const sizeKey = [144, 400, 800].includes(width) ? "webp-v1:" + width + ":" + key : "";
+  const resized = sizeKey && readCached(sizeKey);
+  let entry = resized || readCached(key);
   const hit = !!entry;
   if (!entry) {
     const nf = notFoundUntil.get(key);
@@ -468,6 +475,9 @@ async function serveImage(req, res, pathname) {
     }
   }
 
+  if (sizeKey && !resized) {
+    entry = await sizedPhoto(entry, width, sizeKey, storeImage);
+  }
   const etag = `"${entry.hash}-${entry.size}"`;
   const headers = {
     "Content-Type": entry.type,
@@ -565,7 +575,7 @@ function readIndexHtml() {
   const stat = fs.statSync(file);
   if (indexCache.mtime !== stat.mtimeMs) indexCache = { mtime: stat.mtimeMs, raw: fs.readFileSync(file, "utf8") };
   if (homeShare.bars == null) return indexCache.raw;
-  return indexCache.raw.replace('<html lang="en">', `<html lang="en" data-bars="${homeShare.bars}">`);
+  return indexCache.raw.replace('<html lang="en">', `<html lang="en" data-bars="${homeShare.bars}"${homeShare.poppins ? ' data-font="Poppins"' : ""}>`);
 }
 
 /* Home page share image (Admin -> Home Editor -> Social Links). Link-preview bots do not run JavaScript, so the picture
@@ -585,13 +595,14 @@ function refreshHomeShare() {
   // Same address the page itself uses for a photo (see src/lib/imgProxy.ts), so the browser reuses the early download.
   const toImg = (u) => (typeof u === "string" && u.startsWith(publicPrefix) && u.length < 600 ? `/img/${u.slice(publicPrefix.length)}` : "");
   Promise.all([
-    get("site_settings?select=og_image_url,announcement_active,announcement_text,announcement2_active,announcement2_text&id=eq.true").catch(() => []),
+    get("site_settings?select=og_image_url,font_family,announcement_active,announcement_text,announcement2_active,announcement2_text&id=eq.true").catch(() => []),
     get("collections?select=image,mobile_image&active=eq.true&order=sort_order.asc,name.asc&limit=1").catch(() => []),
   ])
     .then(([rows, cols]) => {
       const u = rows && rows[0] && typeof rows[0].og_image_url === "string" ? rows[0].og_image_url.trim() : "";
       const settings = rows?.[0];
       if (settings) {
+        homeShare.poppins = settings.font_family === "Poppins";
         homeShare.bars = ["announcement", "announcement2"].filter(name =>
           settings[name + "_active"] && settings[name + "_text"]).length;
       }
@@ -599,7 +610,8 @@ function refreshHomeShare() {
       const links = [];
       if (process.env.VITE_IMG_PROXY === "1" && Array.isArray(cols)) {
         for (const c of cols) {
-          const mobile = toImg(c.mobile_image || c.image);
+          const small = toImg(c.mobile_image || c.image);
+          const mobile = small && !/[?#]/.test(small) ? small + "?w=400" : small;
           const desktop = toImg(c.image || c.mobile_image);
           if (mobile && desktop && mobile === desktop) links.push({ href: mobile, media: "" });
           else {
@@ -628,9 +640,9 @@ function withHomeShareImage(html, clean) {
   if (homeShare.preload.length) {
     // Start the first collection photo while the HTML is still being read.
     const tags = homeShare.preload
-      .map((l) => `  <link rel="preload" as="image" href="${escAttr(l.href)}"${l.media ? ` media="${l.media}"` : ""} fetchpriority="high" />`)
+      .map((l) => `  <link rel="preload" as="image" data-home-cover href="${escAttr(l.href)}"${l.media ? ` media="${l.media}"` : ""} fetchpriority="high" />`)
       .join("\n");
-    out = out.replace("</head>", () => `${tags}\n</head>`);
+    out = out.replace(/<meta name="viewport"[^>]*>/, tag => tag + "\n" + tags);
   }
   return out;
 }
@@ -789,9 +801,9 @@ function injectProductHead(html, d) {
   const image = d.image || `${SITE_URL}/icon-512.png`;
   const prefix = SUPABASE_URL.replace(/\/+$/, "") + "/storage/v1/object/public/";
   const preload = process.env.VITE_IMG_PROXY === "1" && SUPABASE_URL && d.image?.startsWith(prefix)
-    ? `<link rel="preload" as="image" href="/img/${e(d.image.slice(prefix.length))}" fetchpriority="high" />` : "";
+    ? `<link rel="preload" as="image" data-product-cover data-design="${e(d.slug)}" data-variant="${e(d.jsonLd.sku || "")}" href="/img/${e(d.image.slice(prefix.length))}" fetchpriority="high" />` : "";
+  if (preload) out = out.replace(/<meta name="viewport"[^>]*>/, tag => tag + "\n" + preload);
   const head = [
-    preload,
     `<title>${e(d.title)}</title>`,
     `<meta name="description" content="${e(d.description)}" />`,
     `<link rel="canonical" href="${e(d.canonical)}" />`,
@@ -943,8 +955,13 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // www / http redirects are handled by Hostinger itself (our own redirect fought with it and caused a loop).
-    // Google still sees https://aaraah.in as the address, because every page carries that canonical link.
+    // Never redirect based on the internal HTTP protocol behind the proxy.
+    const target = process.env.WWW_REDIRECT === "off" ? null : apexLocation(req);
+    if (target) {
+      res.writeHead(301, { Location: target, "Cache-Control": "no-store" });
+      res.end();
+      return;
+    }
 
     if (pathname === "/data/products-feed") {
       await serveFeed(req, res);
@@ -952,7 +969,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname.startsWith("/img/")) {
-      await serveImage(req, res, pathname);
+      await serveImage(req, res, pathname, Number(url.searchParams.get("w")));
       return;
     }
 
@@ -1014,7 +1031,7 @@ async function warmUp() {
     const urls = [];
     for (const v of variants.slice(0, 60)) {
       const u = v.images[0].thumb_url || v.images[0].url;
-      if (u && u.startsWith(STORAGE_PREFIX)) urls.push(`/img/${u.slice(STORAGE_PREFIX.length)}`);
+      if (u && u.startsWith(STORAGE_PREFIX)) urls.push(`/img/${u.slice(STORAGE_PREFIX.length)}?w=400`);
     }
     let next = 0;
     let done = 0;

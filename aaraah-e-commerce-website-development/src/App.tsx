@@ -1,4 +1,5 @@
 import { WishlistProvider } from "@/contexts/WishlistContext";
+import { ProductLoading } from "@/components/product/ProductLoading";
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
@@ -72,7 +73,7 @@ export default function App() {
                   <Route path="category/:slug/all" element={<ProductListingPage mode="category" />} />
                   <Route path="collection/:slug" element={<ProductListingPage mode="collection" />} />
                   <Route path="search" element={<ProductListingPage mode="search" />} />
-                  <Route path="products/:slug" element={<ProductPage />} />
+                  <Route path="products/:slug" element={<Suspense fallback={<ProductLoading />}><ProductPage /></Suspense>} />
                   <Route path="cart" element={<CartPage />} />
                   <Route path="login" element={<LoginPage />} />
                   <Route path="register" element={<RegisterPage />} />

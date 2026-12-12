@@ -25,8 +25,8 @@ export function ProductCard({ product, variant, eager = false }: { product: Prod
 
   const image = shown.images?.[0];
   const image2 = shown.images?.[1];
-  const src = thumbUrl(image);
-  const src2 = thumbUrl(image2);
+  const src = thumbUrl(image, 400);
+  const src2 = thumbUrl(image2, 400);
   const loaded = !!src && loadedSrc === src;
   const failed = !!src && failedSrc === src;
   const inStock = shown.is_available && shown.stock_quantity > 0;

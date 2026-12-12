@@ -9,7 +9,8 @@ import { VariantSelector } from "@/components/product/VariantSelector";
 import { PriceDisplay, formatINR } from "@/components/product/PriceDisplay";
 import { QuantitySelector } from "@/components/product/QuantitySelector";
 import { ProductGrid } from "@/components/product/ProductGrid";
-import { LoadingState, ErrorState } from "@/components/ui/States";
+import { ProductLoading } from "@/components/product/ProductLoading";
+import { ErrorState } from "@/components/ui/States";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
 import { useToast } from "@/contexts/ToastContext";
@@ -174,7 +175,7 @@ export default function ProductPage() {
   const maxQty = useMemo(() => Math.min(20, selectedVariant?.stock_quantity ?? 0), [selectedVariant]);
   const inStock = !!selectedVariant && selectedVariant.is_available && selectedVariant.stock_quantity > 0;
 
-  if (loading) return <LoadingState label="Loading product…" />;
+  if (loading) return <ProductLoading />;
   if (error) return <ErrorState message={error} onRetry={load} />;
   if (!product || !selectedVariant)
     return (
@@ -314,11 +315,9 @@ export default function ProductPage() {
         }}
       />
 
-      {/* key={product.id}: one quiet entrance per product visited — switching
-          colour on the SAME product should not replay it. */}
-      <div key={product.id} className="grid animate-fade-rise-in grid-cols-1 items-start gap-8 md:grid-cols-2 md:gap-10">
+      <div key={product.id} className="grid grid-cols-1 items-start gap-8 md:grid-cols-2 md:gap-10">
         <div className="min-w-0 md:sticky md:top-20 md:self-start">
-          <ProductGallery images={selectedVariant.images || []} alt={`${product.name} - ${selectedVariant.color}`} />
+          <ProductGallery key={selectedVariant.id} images={selectedVariant.images || []} alt={`${product.name} - ${selectedVariant.color}`} />
         </div>
 
         <div className="min-w-0">
@@ -340,7 +339,7 @@ export default function ProductPage() {
             <PriceDisplay variant={selectedVariant} size="lg" />
           </div>
 
-          <p className={`mt-2 text-base sm:text-sm font-medium ${inStock ? "text-emerald-600" : "text-rose-600"}`}>
+          <p className={`mt-2 text-base sm:text-sm font-medium ${inStock ? "text-emerald-800" : "text-rose-800"}`}>
             {inStock ? `In stock (${selectedVariant.stock_quantity} left)` : "Out of stock"}
           </p>
 

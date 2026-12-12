@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import type { HeroSlide } from "@/types";
 import { categoryHref } from "@/lib/categoryLinks";
-import { imgSrc } from "@/lib/imgProxy";
+import { displayPhoto, imgSrc } from "@/lib/imgProxy";
 
 const SLIDE_MS = 700;
 
@@ -114,7 +114,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
                   className="flex h-[27cqw] w-[27cqw] sm:h-[clamp(200px,22vw,420px)] sm:w-[clamp(200px,22vw,420px)] items-center justify-center rounded-full bg-amber-50 shadow-2xl shadow-black/30"
                 >
                   <img
-                    src={imgSrc(logo)}
+                    src={displayPhoto(logo, 400)}
                     alt={settings?.site_name || "AARAAH"}
                     fetchPriority="high"
                     decoding="async"

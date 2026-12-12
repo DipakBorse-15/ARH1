@@ -25,7 +25,7 @@ export function VariantSelector({
         {visible.map((v) => {
           const isSelected = v.id === selectedId;
           const outOfStock = !v.is_available || v.stock_quantity <= 0;
-          const thumb = thumbUrl(v.images?.[0]);
+          const thumb = thumbUrl(v.images?.[0], 144);
 
           return (
             <button
@@ -33,6 +33,7 @@ export function VariantSelector({
               type="button"
               onClick={() => onSelect(v)}
               aria-pressed={isSelected}
+              aria-label={`${v.color || v.sku}${outOfStock ? " (sold out)" : ""}`}
               title={`${v.color}${outOfStock ? " (out of stock)" : ""}`}
               className={`relative aspect-[3/4] w-full overflow-hidden rounded-lg border-2 transition ${
                 isSelected ? "border-rose-900" : "border-stone-200 hover:border-rose-900/60"

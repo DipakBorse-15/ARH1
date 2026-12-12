@@ -7,7 +7,7 @@ import { fetchCategoryCollections } from "@/services/categoryCollections";
 import { fetchHomeFeed, type HomeCollectionRow, type HomeFeed, type SimilarItem } from "@/services/products";
 import { friendlyError } from "@/lib/supabase";
 import type { Collection, CategoryCollection } from "@/types";
-import { imgSrc } from "@/lib/imgProxy";
+import { displayPhoto, imgSrc } from "@/lib/imgProxy";
 
 export const LATEST_COUNT = 12; // 3 rows of 4
 export const PER_COLLECTION = 8; // 2 rows of 4
@@ -312,7 +312,18 @@ const BENTO: Record<number, { grid: string; cells: string[]; wrap?: string }> = 
 
 function CollectionTile({ collection: c, href, cell, delay, comingSoon, compact, eager, placeholder }: { collection: Collection; href: string; cell: string; delay: number; comingSoon?: boolean; compact?: boolean; eager?: boolean; placeholder?: boolean }) {
   if (placeholder) {
-    // Same size and place as a real tile, no link, no text.
+    // Show the preloaded image while waiting for stock and routing data.
+    const cover = c.id === "ph-0" && window.location.pathname === "/"
+      ? Array.from(document.querySelectorAll<HTMLLinkElement>("link[data-home-cover]"))
+          .find(link => !link.media || window.matchMedia(link.media).matches)?.getAttribute("href")
+      : null;
+    if (cover?.startsWith("/img/")) {
+      return (
+        <div className={`${cell} min-h-0`} aria-hidden="true">
+          <img src={cover} alt="" loading="eager" fetchPriority="high" className="h-full w-full rounded-2xl object-cover sm:rounded-3xl" />
+        </div>
+      );
+    }
     return (
       <div className={`${cell} min-h-0`} aria-hidden="true">
         <div className="h-full w-full animate-shimmer rounded-2xl bg-stone-200 sm:rounded-3xl" />
@@ -327,7 +338,7 @@ function CollectionTile({ collection: c, href, cell, delay, comingSoon, compact,
       >
         {c.image || c.mobile_image ? (
           <picture className="block h-full w-full">
-            {c.mobile_image && <source media="(max-width: 639px)" srcSet={imgSrc(c.mobile_image)} />}
+            <source media="(max-width: 639px)" srcSet={displayPhoto(c.mobile_image || c.image || "", 400)} />
             <img
               src={imgSrc(c.image || c.mobile_image || "")}
               alt={c.name}

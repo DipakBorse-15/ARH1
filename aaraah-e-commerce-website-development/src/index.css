@@ -1,4 +1,12 @@
 @import "tailwindcss";
+@import "@fontsource/poppins/latin-400.css";
+@import "@fontsource/poppins/latin-500.css";
+@import "@fontsource/poppins/latin-600.css";
+@import "@fontsource/poppins/latin-700.css";
+
+html[data-font="Poppins"] {
+  --font-sans: "Poppins", ui-sans-serif, system-ui, sans-serif;
+}
 
 /* While Inter / Playfair Display are still downloading, the phone shows a stand-in font. These two stand-ins are
    stretched to the same width and line height as the real fonts, so the text does not jump when the real fonts arrive. */

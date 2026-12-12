@@ -27,7 +27,7 @@ const loadedFonts = new Set<string>();
 export function applySiteFont(fontValue: string) {
   const option = FONT_OPTIONS.find((f) => f.value === fontValue) || FONT_OPTIONS[0];
 
-  if (!loadedFonts.has(option.value)) {
+  if (option.value !== "Poppins" && option.value !== "Inter" && !loadedFonts.has(option.value)) {
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(option.googleFontSpec)}&display=swap`;
