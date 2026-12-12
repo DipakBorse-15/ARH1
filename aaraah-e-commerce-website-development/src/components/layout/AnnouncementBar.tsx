@@ -3,8 +3,12 @@ import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 
 export function AnnouncementBar() {
   const { settings } = useSiteSettings();
-  // Settings not loaded yet (first ever visit): hold the height of one bar so the header and banner do not jump down later.
-  if (!settings) return <div aria-hidden="true" className="h-8 bg-stone-900 sm:h-9" />;
+  // The server already reads public settings. Reserve only the visible bars.
+  if (!settings) {
+    const count = typeof document === "undefined" ? undefined : document.documentElement.dataset.bars;
+    if (count === "0" || !count) return null;
+    return <div aria-hidden="true" className={count === "2" ? "h-16 bg-stone-900 sm:h-[72px]" : "h-8 bg-stone-900 sm:h-9"} />;
+  }
 
   const bars = [
     {

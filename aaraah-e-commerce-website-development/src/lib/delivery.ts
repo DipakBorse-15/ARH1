@@ -1,20 +1,18 @@
-/** Adds working days (Monday to Saturday; Sunday is skipped). */
-function addWorkingDays(from: Date, days: number): Date {
-  const d = new Date(from);
-  let left = days;
-  while (left > 0) {
-    d.setDate(d.getDate() + 1);
-    if (d.getDay() !== 0) left--;
-  }
-  return d;
-}
+// Use the shop's date even when a visitor is outside India. Work in UTC
+// after converting to IST so local DST cannot change a delivery date.
+const DAY = 86_400_000;
+const format = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
-const fmt = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-
-/**
- * Delivery window as promised in the Shipping Policy: dispatched in 1–3 working days after
- * payment is confirmed, then 5–7 working days to deliver.
- */
 export function deliveryWindowText(from: Date = new Date()): string {
-  return `${fmt(addWorkingDays(from, 6))} – ${fmt(addWorkingDays(from, 10))}`;
+  const today = Math.floor((from.getTime() + 330 * 60_000) / DAY) * DAY;
+  function estimate(handling: number, transit: number) {
+    let date = today;
+    while (handling > 0) {
+      date += DAY;
+      if (new Date(date).getUTCDay() !== 0) handling--;
+    }
+    // Only dispatch skips Sunday. Transit is in calendar days.
+    return format.format(date + transit * DAY);
+  }
+  return `${estimate(1, 4)} – ${estimate(3, 6)}`;
 }

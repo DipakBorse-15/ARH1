@@ -1,3 +1,4 @@
+import { offerPolicy } from "../../api/_lib/offerPolicy.js";
 import { WishlistButton } from "@/components/product/WishlistButton";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -296,25 +297,7 @@ export default function ProductPage() {
                 availability: inStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
                 itemCondition: "https://schema.org/NewCondition",
                 seller: { "@type": "Organization", name: siteConfig.name },
-                // Same promises as the Shipping Policy and Returns pages.
-                shippingDetails: {
-                  "@type": "OfferShippingDetails",
-                  shippingRate: { "@type": "MonetaryAmount", value: 0, currency: "INR" },
-                  shippingDestination: { "@type": "DefinedRegion", addressCountry: "IN" },
-                  deliveryTime: {
-                    "@type": "ShippingDeliveryTime",
-                    handlingTime: { "@type": "QuantitativeValue", minValue: 1, maxValue: 3, unitCode: "DAY" },
-                    transitTime: { "@type": "QuantitativeValue", minValue: 5, maxValue: 7, unitCode: "DAY" },
-                  },
-                },
-                hasMerchantReturnPolicy: {
-                  "@type": "MerchantReturnPolicy",
-                  applicableCountry: "IN",
-                  returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow",
-                  merchantReturnDays: 7,
-                  returnMethod: "https://schema.org/ReturnByMail",
-                  returnFees: "https://schema.org/ReturnShippingFees",
-                },
+                ...offerPolicy,
               },
             },
             {
@@ -367,10 +350,10 @@ export default function ProductPage() {
                 <span className="font-semibold text-stone-800">Estimated delivery: {deliveryWindowText()}</span> · Free shipping
               </p>
               <p className="mt-0.5">
-                Dispatched in 1–3 working days after payment is confirmed.{" "}
+                Dispatch within 1–3 working days of payment confirmation. Delivery usually takes 4–6 days after dispatch.{" "}
                 <Link to="/returns-and-refunds" className="text-rose-900 underline">
-                  7-day return for damaged or wrong items
-                </Link>
+                  Request a return within 48 hours of delivery for damaged, defective or wrong items.
+                </Link>{" "}You pay return postage unless applicable law requires otherwise.
               </p>
             </div>
           )}

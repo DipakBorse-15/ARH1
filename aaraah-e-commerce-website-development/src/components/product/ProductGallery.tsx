@@ -31,13 +31,15 @@ export function ProductGallery({ images, alt }: { images: ProductImage[]; alt: s
         ))}
       </div>
       <div className="min-w-0 flex-1 overflow-hidden rounded-2xl bg-stone-100">
-        {/* key={current.id} remounts the img on every change, re-triggering
-            the crossfade — a soft swap instead of a hard cut. */}
+        {/* Keep the first photo visible as soon as it decodes. */}
         <img
           key={current.id}
           src={imgSrc(current.url)}
+          fetchPriority="high"
+          width={600}
+          height={800}
           alt={current.alt_text || alt}
-          className="aspect-[3/4] w-full animate-fade-in object-cover"
+          className={`aspect-[3/4] h-auto w-full object-cover ${active ? "animate-fade-in" : ""}`}
         />
       </div>
     </div>

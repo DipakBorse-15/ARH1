@@ -1,7 +1,13 @@
 import { supabase } from "@/lib/supabase";
 import type { Collection } from "@/types";
 
-export async function fetchCollections(): Promise<Collection[]> {
+// The menu and the home tiles mount together. Share only in-flight reads.
+let pending: Promise<Collection[]> | undefined;
+export function fetchCollections(): Promise<Collection[]> {
+  return pending ??= readCollections().finally(() => { pending = undefined; });
+}
+
+async function readCollections(): Promise<Collection[]> {
   // Ordered by the position set in Admin → Collections. If the 0023 SQL has not been run yet
   // (no sort_order column) fall back to A–Z so the storefront never breaks.
   const ordered = await supabase.from("collections").select("*").eq("active", true).order("sort_order").order("name").order("id");

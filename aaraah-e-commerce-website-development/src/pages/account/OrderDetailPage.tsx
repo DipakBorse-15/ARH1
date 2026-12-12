@@ -149,7 +149,7 @@ export default function OrderDetailPage() {
         <div className="mb-6 rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">
           <p className="font-semibold">This order has been cancelled.</p>
           {order.payment_status === "paid" && (
-            <p className="mt-1">We had received your payment. We'll contact you shortly about your refund.</p>
+            <p className="mt-1">We received your payment. We process refunds to the original payment method within one working week of cancellation.</p>
           )}
         </div>
       )}

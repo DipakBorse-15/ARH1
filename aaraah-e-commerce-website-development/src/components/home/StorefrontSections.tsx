@@ -231,7 +231,7 @@ function CollectionTiles({ collections, categorySlug, comingSoonIds, placeholder
                 href={collectionHref(c.slug, categorySlug)}
                 cell={layout.cells[i]}
                 compact={group.length === 3}
-                eager={gi === 0 && i === 0}
+                eager={gi === 0 && i < 2}
                 comingSoon={comingSoonIds?.has(c.id)}
                 placeholder={placeholder}
                 delay={Math.min(gi * 4 + i, 9) * 90}

@@ -50,7 +50,7 @@ export function ProductCard({ product, variant, eager = false }: { product: Prod
       <div className="relative aspect-[3/4] overflow-hidden bg-stone-100">
         {image && src && !failed ? (
           <>
-            {!loaded && <div className="absolute inset-0 animate-shimmer" />}
+            {!eager && !loaded && <div className="absolute inset-0 animate-shimmer" />}
             <img
               key={src}
               src={src}
@@ -63,7 +63,7 @@ export function ProductCard({ product, variant, eager = false }: { product: Prod
               onLoad={() => setLoadedSrc(src)}
               onError={() => setFailedSrc(src)}
               className={`h-full w-full object-cover object-top transition-opacity duration-500 ${
-                loaded ? "opacity-100" : "opacity-0"
+                eager || loaded ? "opacity-100" : "opacity-0"
               }`}
             />
             {hovered && image2 && src2 && (

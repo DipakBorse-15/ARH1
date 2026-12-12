@@ -18,6 +18,7 @@ import zlib from "node:zlib";
 import crypto from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { categorySeoTitle, listingSeoDescription } from "../api/_lib/seoText.js";
+import { fetchProductMeta, selectProductMeta } from "../api/_lib/productMeta.js";
 import { sbHeaders } from "../api/_lib/sbHeaders.js";
 import { readImageBody, imageUnavailable } from "./imageResponse.js";
 
@@ -559,16 +560,18 @@ const escAttr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").
 let indexCache = { mtime: 0, raw: "" };
 
 function readIndexHtml() {
+  if (Date.now() - homeShare.at > 5 * 60_000) refreshHomeShare();
   const file = path.join(DIST, "index.html");
   const stat = fs.statSync(file);
   if (indexCache.mtime !== stat.mtimeMs) indexCache = { mtime: stat.mtimeMs, raw: fs.readFileSync(file, "utf8") };
-  return indexCache.raw;
+  if (homeShare.bars == null) return indexCache.raw;
+  return indexCache.raw.replace('<html lang="en">', `<html lang="en" data-bars="${homeShare.bars}">`);
 }
 
 /* Home page share image (Admin -> Home Editor -> Social Links). Link-preview bots do not run JavaScript, so the picture
    is written into the home page's HTML. Read from Supabase at most once in 5 minutes, in the background: a visitor's
    request never waits for it, and any failure simply keeps the logo. */
-let homeShare = { url: "", preload: [], at: 0, busy: false };
+let homeShare = { bars: null, url: "", preload: [], at: 0, busy: false };
 function refreshHomeShare() {
   const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
   if (homeShare.busy || !SUPABASE_URL || !key) return;
@@ -582,11 +585,16 @@ function refreshHomeShare() {
   // Same address the page itself uses for a photo (see src/lib/imgProxy.ts), so the browser reuses the early download.
   const toImg = (u) => (typeof u === "string" && u.startsWith(publicPrefix) && u.length < 600 ? `/img/${u.slice(publicPrefix.length)}` : "");
   Promise.all([
-    get("site_settings?select=og_image_url&id=eq.true").catch(() => []),
+    get("site_settings?select=og_image_url,announcement_active,announcement_text,announcement2_active,announcement2_text&id=eq.true").catch(() => []),
     get("collections?select=image,mobile_image&active=eq.true&order=sort_order.asc,name.asc&limit=1").catch(() => []),
   ])
     .then(([rows, cols]) => {
       const u = rows && rows[0] && typeof rows[0].og_image_url === "string" ? rows[0].og_image_url.trim() : "";
+      const settings = rows?.[0];
+      if (settings) {
+        homeShare.bars = ["announcement", "announcement2"].filter(name =>
+          settings[name + "_active"] && settings[name + "_text"]).length;
+      }
       homeShare.url = /^https:\/\//i.test(u) && u.length < 600 ? u : "";
       const links = [];
       if (process.env.VITE_IMG_PROXY === "1" && Array.isArray(cols)) {
@@ -610,7 +618,6 @@ function refreshHomeShare() {
 }
 function withHomeShareImage(html, clean) {
   if (clean !== "/") return html;
-  if (Date.now() - homeShare.at > 5 * 60_000) refreshHomeShare();
   let out = html;
   if (homeShare.url) {
     const u = escAttr(homeShare.url);
@@ -757,8 +764,7 @@ async function getProductMeta(slug) {
   if (!hit && !productLookupAllowed()) return null; // same limit as link previews: fake addresses cannot make Supabase work
   const job = (async () => {
     try {
-      const mod = await import(pathToFileURL(path.join(APP_ROOT, "api", "_lib", "productMeta.js")).href);
-      const data = await mod.fetchProductMeta(SUPABASE_URL, key, slug);
+      const data = await fetchProductMeta(SUPABASE_URL, key, slug);
       if (productMetaCache.size >= PRODUCT_META_MAX) productMetaCache.delete(productMetaCache.keys().next().value);
       productMetaCache.set(slug, { at: Date.now(), data });
       return data;
@@ -781,7 +787,11 @@ function injectProductHead(html, d) {
     .replace(/<meta\s[^>]*?(?:name|property)\s*=\s*["'](?:description|og:[^"']+|twitter:[^"']+)["'][^>]*>/gi, "")
     .replace(/<link\s[^>]*?rel\s*=\s*["']canonical["'][^>]*>/gi, "");
   const image = d.image || `${SITE_URL}/icon-512.png`;
+  const prefix = SUPABASE_URL.replace(/\/+$/, "") + "/storage/v1/object/public/";
+  const preload = process.env.VITE_IMG_PROXY === "1" && SUPABASE_URL && d.image?.startsWith(prefix)
+    ? `<link rel="preload" as="image" href="/img/${e(d.image.slice(prefix.length))}" fetchpriority="high" />` : "";
   const head = [
+    preload,
     `<title>${e(d.title)}</title>`,
     `<meta name="description" content="${e(d.description)}" />`,
     `<link rel="canonical" href="${e(d.canonical)}" />`,
@@ -851,7 +861,8 @@ async function serveProductPage(req, res, rawSlug, search) {
   } catch {
     return false;
   }
-  const out = injectProductHead(html, data);
+  const selected = selectProductMeta(data, new URLSearchParams(search).get("variant"));
+  const out = injectProductHead(html, selected);
   if (!out) return false;
   sendHtml(req, res, out);
   return true;
@@ -1031,7 +1042,7 @@ server.listen(PORT, () => {
   log(`AARAAH server on port ${PORT} | dist: ${DIST} | img cache: ${cacheReady ? IMG_CACHE_DIR : "off"} | supabase: ${SUPABASE_URL ? "set" : "NOT SET"}`);
   if (SUPABASE_URL && cacheReady) setTimeout(() => void warmUp(), 3000).unref();
   // Read the home page share image / first collection photos once at start, so even the first visitor gets them.
-  if (SUPABASE_URL) setTimeout(() => refreshHomeShare(), 1000).unref();
+  if (SUPABASE_URL) refreshHomeShare();
 });
 
 process.on("unhandledRejection", (err) => log("unhandledRejection", err && err.message));

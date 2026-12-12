@@ -2,6 +2,22 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // Only public storefront pages. Leave checkout, authentication, admin and
+      // API requests alone. Never redirect twice if the host sends us back.
+      (function (l) {
+        if (l.hostname !== "www.aaraah.in" ||
+            !/^\/(?:products\/|category\/|collection\/|(?:about|contact|faq|shipping-policy|returns-and-refunds|privacy-policy|terms-and-conditions)\/?$|$)/.test(l.pathname)) return;
+        try {
+          var key = "aaraah_apex_attempt";
+          var now = Date.now();
+          var last = JSON.parse(sessionStorage.getItem(key) || "{}");
+          if (last.path === l.pathname && now - last.at < 15000) return;
+          sessionStorage.setItem(key, JSON.stringify({ at: now, path: l.pathname }));
+          l.replace("https://aaraah.in" + l.pathname + l.search + l.hash);
+        } catch (e) { /* Storage blocked: keep the page usable. */ }
+      })(window.location);
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AARAAH — Premium Indian Ethnic Wear</title>
     <meta
@@ -43,9 +59,9 @@
       // Home and category pages need the product list: start downloading it right now, while the app code is
       // still loading, instead of after it (the app picks this request up; see src/services/products.ts).
       (function (l) {
-        if (l.pathname === "/" || /^\/category\/[^/]+\/?$/.test(l.pathname)) {
+        if (l.pathname === "/" || /^\/(?:category\/[^/]+(?:\/all)?|collection\/[^/]+)\/?$/.test(l.pathname)) {
           try {
-            window.__aaraahFeed = fetch("/data/products-feed", { headers: { Accept: "application/json" } });
+            window.__aaraahFeed = fetch("/data/products-feed", { headers: { Accept: "application/json" } }).catch(function () { return null; });
           } catch (e) {}
         }
       })(window.location);

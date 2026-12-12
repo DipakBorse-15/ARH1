@@ -2,11 +2,12 @@
 // Used by hostinger/server.js to put them into the HTML that EVERY visitor (and Google) first downloads.
 // Same text rules as api/product.js (link previews) and src/pages/ProductPage.tsx (kept in api/_lib/seoText.js).
 import { colorSlug, variantSeoDescription, variantSeoTitle } from "./seoText.js";
+import { offerPolicy } from "./offerPolicy.js";
 import { sbHeaders } from "./sbHeaders.js";
 
 const SITE = "https://aaraah.in";
 const SELECT =
-  "name,slug,brand,description,category:categories(name),variants:product_variants(color,fabric_type,work_type,work_pattern,best_for,included_components,price,sale_price,stock_quantity,is_available,active,sort_order,images:product_images(url,sort_order))";
+  "name,slug,brand,description,category:categories(name),variants:product_variants(sku,color,fabric_type,work_type,work_pattern,best_for,included_components,price,sale_price,stock_quantity,is_available,active,sort_order,images:product_images(url,sort_order))";
 
 /** At most ~160 characters, cut at a word end (same as tidyDescription in src/components/ui/SEO.tsx). */
 function tidyDescription(text) {
@@ -42,7 +43,13 @@ export async function fetchProductMeta(base, key, slug) {
   const variants = (product.variants || [])
     .filter((v) => v.active)
     .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-  const v = variants[0];
+  // Cache once per design. A variant link must not create another database request.
+  return { type: "ok", product, variants };
+}
+
+export function selectProductMeta({ product, variants }, requested) {
+  const v = (requested && (variants.find(x => x.sku === requested) ||
+    variants.find(x => colorSlug(x.color) === colorSlug(requested)))) || variants[0];
   const images = ((v && v.images) || []).slice().sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
   const image = (images[0] && images[0].url) || "";
   const price = v ? (v.sale_price != null && v.sale_price < v.price ? v.sale_price : v.price) : null;
@@ -57,6 +64,8 @@ export async function fetchProductMeta(base, key, slug) {
     "@context": "https://schema.org",
     "@type": "Product",
     name: product.name,
+    ...(v?.sku ? { sku: v.sku } : {}),
+    ...(v?.color ? { color: v.color } : {}),
     description,
     brand: { "@type": "Brand", name: product.brand || "AARAAH" },
     ...(image ? { image } : {}),
@@ -65,6 +74,7 @@ export async function fetchProductMeta(base, key, slug) {
       ? {
           offers: {
             "@type": "Offer",
+            ...offerPolicy,
             url: canonical,
             priceCurrency: "INR",
             price: String(price),

@@ -108,7 +108,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
                 </Link>
               </div>
             </div>
-            <div className="flex items-center justify-center">
+            <div className="flex min-w-0 items-center justify-center">
               {logo ? (
                 <div
                   className="flex h-[27cqw] w-[27cqw] sm:h-[clamp(200px,22vw,420px)] sm:w-[clamp(200px,22vw,420px)] items-center justify-center rounded-full bg-amber-50 shadow-2xl shadow-black/30"
@@ -118,11 +118,11 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
                     alt={settings?.site_name || "AARAAH"}
                     fetchPriority="high"
                     decoding="async"
-                    className="max-h-[86%] max-w-[86%] object-contain"
+                    className="h-[86%] w-[86%] object-contain"
                   />
                 </div>
               ) : (
-                <div className="h-[27cqw] w-[27cqw] sm:h-[clamp(200px,22vw,420px)] sm:w-[clamp(200px,22vw,420px)] rounded-full bg-white/10 backdrop-blur" />
+                <div className="h-[27cqw] w-[27cqw] sm:h-[clamp(200px,22vw,420px)] sm:w-[clamp(200px,22vw,420px)] rounded-full bg-white/10" />
               )}
             </div>
           </div>

@@ -18,13 +18,13 @@ const DOCS: Record<DocKey, Doc> = {
     sections: [
       {
         heading: "Shipping charges",
-        body: ["We currently offer free shipping on all orders within India. We may change this in the future; the shipping charge shown at checkout is the charge you pay."],
+        body: ["Shipping is free on all orders within India."],
       },
       {
         heading: "Order processing and delivery time",
         body: [
-          "Orders are processed after payment is received and confirmed by us. We usually dispatch within 1–3 business days of confirmation.",
-          "Delivery usually takes 5–7 business days after dispatch, depending on your location. Remote locations may take longer. Delivery times are estimates and not guaranteed.",
+          "We check each product twice before dispatch. We usually dispatch orders within 1–3 working days (Monday to Saturday) after payment confirmation.",
+          "Delivery usually takes 4–6 calendar days after dispatch, depending on your location. Remote locations may take longer. Delivery times are estimates and not guaranteed.",
         ],
       },
       {
@@ -49,8 +49,8 @@ const DOCS: Record<DocKey, Doc> = {
       {
         heading: "When you can return",
         body: [
-          "You can request a return within 7 days of delivery if you received a damaged, defective or wrong item.",
-          "Please contact us within 48 hours of delivery with photos of the product and the packaging.",
+          "We check every product twice before dispatch. If your item is damaged, defective or different from what you ordered, you can request a return.",
+          "Please contact us within 2 days (48 hours) of delivery with photos of the product and the packaging.",
         ],
       },
       {
@@ -67,30 +67,29 @@ const DOCS: Record<DocKey, Doc> = {
       },
       {
         heading: "Sending the item back",
-        body: ["Once we confirm your return, you send the item back to us by courier or post. The return shipping charges are paid by the customer."],
+        body: ["Once we confirm your return, please arrange and pay for return shipping by courier or post, unless applicable law requires otherwise. These terms do not limit your statutory rights."],
       },
       {
         heading: "Refunds",
         body: [
-          "Once the returned item is received and checked, the refund is processed to the original payment method (UPI / bank account / card) within 5–7 business days. Your bank may take a few more days to show it.",
-          "Shipping charges, if any were paid, are non-refundable except when the return is due to our error.",
+          "Once the returned item is received and checked, the refund is processed to the original payment method (UPI / bank account / card) within one working week. Your bank may take a few more days to show it.",
           "If a return is not approved (for example the item shows signs of use), we will tell you the reason by email or WhatsApp.",
         ],
       },
       {
         heading: "Order cancellation by you",
         body: [
-          "You can cancel an order before it is shipped from Account → My Orders, or by contacting us. Once an order is shipped it cannot be cancelled; you may use the return process above after delivery.",
-          "If you have already paid for a cancelled order, the full amount is refunded to the original payment method within 5–7 business days.",
+          "You can cancel an order before it is shipped from Account → My Orders, or by contacting us. After dispatch, cancellation is unavailable. For eligible items, you can request a return after delivery.",
+          "If you have already paid for a cancelled order, the full amount is refunded to the original payment method within one working week.",
         ],
       },
       {
         heading: "Order cancellation by us",
-        body: ["We may cancel an order if the item is out of stock, the price was shown wrongly, or payment could not be verified. In that case any amount you paid is refunded in full within 5–7 business days. An unpaid order may be cancelled automatically if payment is not completed in time."],
+        body: ["We may cancel an order if the item is out of stock, the price was shown wrongly, or payment could not be verified. In that case any amount you paid is refunded in full within one working week. An unpaid order may be cancelled automatically if payment is not completed in time."],
       },
       {
         heading: "Payment failed or money deducted twice",
-        body: [`If money was deducted but no order was created, or you were charged twice, write to ${EMAIL} with your order number or payment reference (UTR / transaction ID). We will check and refund the extra amount within 5–7 business days.`],
+        body: [`If money was deducted but no order was created, or you were charged twice, write to ${EMAIL} with your order number or payment reference (UTR / transaction ID). We will check and refund the extra amount within one working week.`],
       },
     ],
   },
@@ -211,7 +210,7 @@ export default function LegalPage({ doc }: { doc: DocKey }) {
     <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
       <SEO title={d.title} description={d.intro} canonicalPath={d.path} />
       <h1 className="font-serif text-3xl font-semibold text-stone-900">{d.title}</h1>
-      <p className="mt-1 text-xs text-stone-400">Last updated: {UPDATED}</p>
+      <p className="mt-1 text-xs text-stone-400">Last updated: {doc === "shipping" || doc === "returns" ? "12 December 2026" : UPDATED}</p>
       <p className="mt-5 text-sm leading-relaxed text-stone-600">{d.intro}</p>
 
       <div className="mt-6 space-y-6">

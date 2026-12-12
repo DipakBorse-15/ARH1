@@ -133,7 +133,7 @@ Deno.serve(async (req) => {
         ${url ? `<p><a href="${esc(url)}" style="display:inline-block;background:#7a1730;color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none">Track my package</a></p>` : ""}
         <ul style="padding-left:18px;font-size:14px">${itemRows}</ul>
         <p style="color:#78716c;font-size:13px">Delivering to: ${esc(order.address_line1)}, ${esc(order.city)}, ${esc(order.state)} ${esc(order.pincode)}<br>
-        Delivery usually takes 5–7 working days. You can also see this on your <a href="${orderLink}">order page</a>.</p>
+        Delivery usually takes 4–6 calendar days after dispatch. You can also see this on your <a href="${orderLink}">order page</a>.</p>
       </div>`;
 
     const resendRes = await fetch("https://api.resend.com/emails", {

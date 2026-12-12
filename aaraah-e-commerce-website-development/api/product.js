@@ -2,6 +2,7 @@
 // price for ONE product, only to link-preview bots (WhatsApp, Facebook, Telegram...).
 // hostinger/server.js routes those bots here; normal visitors and Google get the regular site.
 import { colorSlug, variantSeoDescription, variantSeoTitle } from "./_lib/seoText.js";
+import { offerPolicy } from "./_lib/offerPolicy.js";
 import { sbHeaders } from "./_lib/sbHeaders.js";
 
 const SITE = "https://aaraah.in";
@@ -101,6 +102,7 @@ export default async function handler(req, res) {
       ? {
           offers: {
             "@type": "Offer",
+            ...offerPolicy,
             url,
             priceCurrency: "INR",
             price: String(price),

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { SEO } from "@/components/ui/SEO";
 import { formatINR } from "@/components/product/PriceDisplay";
 import { effectivePrice } from "@/services/products";
@@ -411,6 +411,12 @@ export default function CheckoutPage() {
                 <span>{formatINR(total)}</span>
               </div>
             </div>
+            <p className="mt-4 text-sm text-stone-600">
+              <Link to="/shipping-policy" target="_blank" rel="noopener" className="underline">Delivery</Link> usually takes 4–6 days after dispatch.
+              Cancel before dispatch only. For damaged, defective or incorrect items,{" "}
+              <Link to="/returns-and-refunds" target="_blank" rel="noopener" className="underline">request a return within 48 hours of delivery</Link>.
+              You pay return postage unless applicable law requires otherwise.
+            </p>
             <button
               type="submit"
               disabled={submitting}

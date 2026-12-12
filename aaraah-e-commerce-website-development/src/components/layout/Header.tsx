@@ -91,7 +91,7 @@ export function Header() {
           </svg>
         </button>
 
-        <Link to="/" className="mr-1 flex shrink-0 items-center gap-2">
+        <Link to="/" className="mr-1 flex h-[54px] shrink-0 items-center gap-2 md:h-[72px]">
           {settings?.logo_url ? (
             <img src={imgSrc(settings.logo_url)} alt={settings.site_name || siteConfig.name} className="h-[54px] w-auto object-contain md:h-[72px]" />
           ) : (

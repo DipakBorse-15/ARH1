@@ -222,22 +222,22 @@ export function productColors(product: ProductWithVariants): { color: string; he
   return Array.from(seen.entries()).map(([color, hex]) => ({ color, hex }));
 }
 
-export async function fetchProducts(filters: ProductFilters = {}): Promise<ProductFilterResult> {
+export async function fetchProducts(filters: ProductFilters = {}, resolved: { categoryId?: string; collectionId?: string } = {}): Promise<ProductFilterResult> {
   const { categorySlug, collectionSlug, search, page = 1, pageSize = 24 } = filters;
   const empty: ProductFilterResult = { cards: [], total: 0, colors: [], sizes: [] };
 
   // Category / collection pages: ONE lean list of all cards (the same list Home uses: from our own server's
   // 2-minute cache, never a per-visitor Supabase download) and every filter / sort / page is done here, per COLOUR.
   // Search keeps asking the database (it also looks inside descriptions), with the same lean fields.
-  let categoryId: string | null = null;
-  if (categorySlug) {
+  let categoryId: string | null = resolved.categoryId ?? null;
+  if (categorySlug && !categoryId) {
     const { data: cat, error } = await supabase.from("categories").select("id").eq("slug", categorySlug).eq("active", true).maybeSingle();
     if (error) throw error;
     if (!cat) return empty;
     categoryId = cat.id;
   }
-  let collectionId: string | null = null;
-  if (collectionSlug) {
+  let collectionId: string | null = resolved.collectionId ?? null;
+  if (collectionSlug && !collectionId) {
     const { data: col, error } = await supabase.from("collections").select("id").eq("slug", collectionSlug).eq("active", true).maybeSingle();
     if (error) throw error;
     if (!col) return empty;

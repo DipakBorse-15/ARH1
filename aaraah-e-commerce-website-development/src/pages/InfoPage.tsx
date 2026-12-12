@@ -29,7 +29,7 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "How long will delivery take?",
-    a: "We usually dispatch within 1–3 working days after your payment is confirmed. Delivery then takes about 5–7 working days, depending on your location.",
+    a: "We usually dispatch within 1–3 working days after your payment is confirmed. Delivery usually takes 4–6 calendar days after dispatch, depending on your location.",
   },
   {
     q: "How can I track my order?",
@@ -37,11 +37,11 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "Can I cancel my order?",
-    a: "Yes, until it is shipped. Open the order under Account → My Orders and tap Cancel. If you had already paid, we will contact you about the refund.",
+    a: "You can cancel before dispatch under Account → My Orders or by contacting us. After dispatch you cannot cancel. We process refunds for paid cancellations within one working week.",
   },
   {
     q: "What is your return policy?",
-    a: "You can request a return within 7 days of delivery if the item is damaged, defective or not what you ordered. Please contact us within 48 hours of delivery with photos. Details are on the Cancellation & Refund Policy page.",
+    a: "We check every item twice before dispatch. For a damaged, defective or incorrect item, contact us within 2 days (48 hours) of delivery with your order number and photos. You arrange and pay for return shipping unless applicable law requires otherwise. We process approved refunds within one working week of receiving and checking the return.",
   },
   {
     q: "Do I need an account to shop?",
@@ -78,7 +78,7 @@ export default function InfoPage({ doc }: { doc: InfoKey }) {
             <li>Free shipping on every order within India.</li>
             <li>Online payment through Razorpay; your order is confirmed after payment verification.</li>
             <li>Orders are dispatched in 1–3 working days after confirmation.</li>
-            <li>7-day returns for damaged, defective or wrong items.</li>
+            <li>Contact us within 48 hours of delivery for damaged, defective or incorrect items.</li>
             <li>
               Questions? Talk to us on{" "}
               <a href={WA_LINK} target="_blank" rel="noopener noreferrer" className="text-rose-900 underline">
