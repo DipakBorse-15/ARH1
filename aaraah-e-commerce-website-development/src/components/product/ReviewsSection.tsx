@@ -205,7 +205,7 @@ export function ReviewsSection({
                 onChange={(e) => setBody(e.target.value)}
                 maxLength={1500}
                 rows={4}
-                placeholder="How was the fabric, fit and colour?"
+                placeholder="How was the quality, fit and colour?"
                 className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:border-rose-900 focus:outline-none"
               />
               <button type="submit" disabled={saving} className="rounded-full bg-rose-900 px-5 py-2 text-sm font-semibold text-white hover:bg-rose-800 disabled:opacity-50">

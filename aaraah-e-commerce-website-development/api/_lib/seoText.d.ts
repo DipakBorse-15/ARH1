@@ -6,6 +6,7 @@ export interface SeoProduct {
   category?: { name: string } | null;
 }
 export interface SeoVariant {
+  attributes?: Record<string,string|undefined> | null;
   color?: string | null;
   fabric_type?: string | null;
   work_type?: string | null;

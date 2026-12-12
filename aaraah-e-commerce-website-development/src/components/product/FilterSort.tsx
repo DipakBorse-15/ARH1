@@ -1,3 +1,4 @@
+import {facets,specLabels,type Facet} from "@/lib/jewellery";
 import type { ProductFilters } from "@/services/products";
 
 const PRICE_RANGES: { label: string; min?: number; max?: number }[] = [
@@ -13,29 +14,30 @@ export function FilterPanel({
   filters,
   availableColors,
   availableSizes = [],
-  fabrics = [], occasions = [],
+  jewellery={}, fabrics = [], occasions = [],
   onChange,
 }: {
   filters: ProductFilters;
   availableColors: string[];
   /** Size section only renders when the products on this page actually have sizes. */
   availableSizes?: string[];
+  jewellery?:Partial<Record<Facet,string[]>>;
   fabrics?: string[];
   occasions?: string[];
   onChange: (next: ProductFilters) => void;
 }) {
   return (
     <div className="space-y-6">
-      {(["fabric", "occasion"] as const).map(key => {
-        const items = key === "fabric" ? fabrics : occasions;
-        const title = key === "fabric" ? "Fabric" : "Occasion";
+      {([...facets,"fabric", "occasion"] as const).map(key => {
+        const items = key === "fabric" ? fabrics : key==="occasion"?occasions:jewellery[key]||[];
+        const title = key === "fabric" ? "Fabric" : key==="occasion"?"Occasion":specLabels[key];
         const selected = filters[key];
         if (!items.length && !selected) return null;
         return <label key={key} className="block text-sm font-semibold">
           {title}
           <select className="mt-2 block w-full rounded-md border bg-white p-2 font-normal"
             value={selected || ""} onChange={e => onChange({...filters, [key]: e.target.value || undefined, page: 1})}>
-            <option value="">All {title.toLowerCase()}s</option>
+            <option value="">{key==="fabric"?"All fabrics":key==="occasion"?"All occasions":"All"}</option>
             {selected && !items.includes(selected) && <option>{selected}</option>}
             {items.map(item => <option key={item}>{item}</option>)}
           </select>

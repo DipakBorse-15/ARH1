@@ -88,3 +88,20 @@ test("file and worksheet bounds reject invalid files",()=>{
   XLSX.utils.book_append_sheet(bad,XLSX.utils.aoa_to_sheet([["SKU"]]),"Template");
   assert.throws(()=>parseWorkbook(bad),/Missing column/);
 });
+
+test("jewellery sample ignores example rows and round trips real specs",()=>{
+ const wb=load("listingSample.ts").jewelleryWorkbook();
+ assert.deepEqual(parseWorkbook(wb),[]);
+ for(const cell of Object.values(wb.Sheets.Template))if(cell?.v?.startsWith?.("EXAMPLE-"))cell.v=cell.v.slice(8);
+ const [item]=parseWorkbook(XLSX.read(buffer(wb,"xlsx"),{type:"array"}));
+ assert.equal(item.productType,"Jewellery");
+ assert.equal(item.parentSku,"J01");
+ const v=item.variants[0];
+ assert.equal(v.attributes.jewellery_type,"Earrings");
+ assert.equal(v.attributes.base_metal,"Brass");
+ assert.equal(v.fabricType,"");
+ assert.equal(importVariantProblem(v),null);
+ const {specError}=load("jewellery.ts");
+ assert.equal(specError(v.attributes),"");
+ for(const patch of [{weight_g:"0"},{length_cm:"-1"},{adjustable:"maybe"},{jewellery_type:""}])assert.ok(specError({...v.attributes,...patch}));
+});

@@ -1,3 +1,4 @@
+import {facets} from "./jewellery";
 import type { ProductFilters } from "@/services/products";
 import type { ProductVariant, ProductWithVariants } from "@/types";
 
@@ -23,7 +24,7 @@ export function matchesWords(tokens: string[], value: string) {
 
 export function matchesVariant(tokens: string[], p: ProductWithVariants, v: ProductVariant) {
   return matchesWords(tokens, [p.name, p.brand, p.parent_sku, p.collection?.name,
-    v.sku, v.color, v.color_group, v.fabric_type, v.best_for].join(" "));
+    v.sku, v.color, v.color_group, v.fabric_type, v.best_for, ...facets.map(key=>v.attributes?.[key]), v.attributes?.jewellery_type?"jewellery":""].join(" "));
 }
 
 export function values(raw?: string | null) {
@@ -41,7 +42,7 @@ export function hasValue(raw: string | null, selected?: string) {
 }
 
 const sorts = ["newest", "price-asc", "price-desc", "rating"] as const;
-const fields = ["color","size","fabric","occasion","minPrice","maxPrice","sort","page"] as const;
+const fields = [...facets,"color","size","fabric","occasion","minPrice","maxPrice","sort","page"] as const;
 
 export function readFilters(params: URLSearchParams): ProductFilters {
   const price = (key: string) => {
@@ -50,6 +51,7 @@ export function readFilters(params: URLSearchParams): ProductFilters {
   };
   const page = Number(params.get("page"));
   return {
+    ...Object.fromEntries(facets.filter(k=>params.get(k)).map(k=>[k,params.get(k)])),
     sort: sorts.find(v => v === params.get("sort")) ?? "newest",
     page: Number.isSafeInteger(page) && page > 0 ? page : 1,
     color: params.get("color") || undefined, size: params.get("size") || undefined,

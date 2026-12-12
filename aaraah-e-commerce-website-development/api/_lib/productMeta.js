@@ -7,7 +7,7 @@ import { sbHeaders } from "./sbHeaders.js";
 
 const SITE = "https://aaraah.in";
 const SELECT =
-  "name,slug,brand,description,category:categories(name),variants:product_variants(sku,color,fabric_type,work_type,work_pattern,best_for,included_components,price,sale_price,stock_quantity,is_available,active,sort_order,images:product_images(url,sort_order))";
+  "name,slug,brand,description,category:categories(name),variants:product_variants(sku,color,attributes,fabric_type,work_type,work_pattern,best_for,included_components,price,sale_price,stock_quantity,is_available,active,sort_order,images:product_images(url,sort_order))";
 
 /** At most ~160 characters, cut at a word end (same as tidyDescription in src/components/ui/SEO.tsx). */
 function tidyDescription(text) {

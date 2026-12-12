@@ -1,3 +1,4 @@
+import {specLabels,types} from "./jewellery";
 import * as XLSX from "xlsx";
 
 /**
@@ -117,3 +118,29 @@ export function buildListingSampleWorkbook(): XLSX.WorkBook {
 export function downloadListingSample(): void {
   XLSX.writeFile(buildListingSampleWorkbook(), "AARAAH-listing-sample.xlsx");
 }
+
+export function jewelleryWorkbook(){
+  const wb=XLSX.utils.book_new();
+  const omit=["Fabric Type","Work Type","Work Pattern"];
+  const headers=[...LISTING_HEADERS.filter(h=>!omit.includes(h)),"Size",...Object.values(specLabels)];
+  const example=(fields:Record<string,string>)=>headers.map(h=>h==="Product Type"?"Jewellery":fields[h]||"");
+  const sheet=XLSX.utils.aoa_to_sheet([headers,
+    example({SKU:"EXAMPLE-J01","Parentage Level":"Parent","Item Name":"Lotus drop earrings"}),
+    example({SKU:"EXAMPLE-J01-G","Parentage Level":"Child","Parent SKU":"EXAMPLE-J01","Main Image URL":"https://example.com/earrings.jpg","Main Color":"Gold","Map Color":"Antique Gold",MRP:"999","Selling Price":"749",Stock:"5","Jewellery type":"Earrings","Base metal":"Brass","Plating / polish":"Gold tone","Weight (g)":"12","Length (cm)":"3","Included Components":"1 pair","Best For":"Party",Closure:"Push back",Adjustable:"No"})
+  ]);
+  sheet["!cols"]=headers.map(h=>({wch:Math.max(18,h.length+4)}));
+  XLSX.utils.book_append_sheet(wb,sheet,"Template");
+  const details=XLSX.utils.aoa_to_sheet([["Column","Required","Instructions"],
+    ["SKU","Yes","Replace EXAMPLE- SKUs and Parent SKU references. Example rows are never imported."],
+    ["Product Type","Yes","Enter Jewellery on each child row."],
+    ["Jewellery type","Yes","Choose one of the types listed below."],
+    ...types.map(t=>["", "",t]),
+    ["Adjustable","Optional","Yes or No"],["Weight and length","Optional","Positive numbers only, in grams and centimetres."],
+    ["Other specifications","Optional","Empty specification cells retain existing values on update."],
+    ...DETAILS.slice(1).filter(r=>!omit.includes(r[0])&&!["Product Type","SKU"].includes(r[0])).map(r=>r.slice(0,3))
+  ]);
+  details["!cols"]=[{wch:32},{wch:22},{wch:104}];
+  XLSX.utils.book_append_sheet(wb,details,"Details");
+  return wb;
+}
+export function downloadJewellery(){XLSX.writeFile(jewelleryWorkbook(),"AARAAH-Jewellery.xlsx")}

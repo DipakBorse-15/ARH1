@@ -5,7 +5,7 @@ import { loadCardFeed } from "@/services/products";
 import { fetchCollections } from "@/services/collections";
 import { buildNavigation, type StoreNavigation } from "@/lib/storeNavigation";
 
-const empty: StoreNavigation = { categories: [], collections: [], jewellery: [], fabrics: [], occasions: [] };
+const empty: StoreNavigation = { menuCategories:[],categories: [], collections: [], jewellery: [], fabrics: [], occasions: [] };
 type State = { nav: StoreNavigation; loading: boolean; failed: boolean; retry: () => void };
 export const NavigationContext = createContext<State>({ nav: empty, loading: true, failed: false, retry: () => {} });
 export const useStoreNavigation = () => useContext(NavigationContext);

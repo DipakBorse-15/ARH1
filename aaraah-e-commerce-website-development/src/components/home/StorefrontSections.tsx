@@ -1,4 +1,4 @@
-import { ShopEdits } from "./ShopDirectory";
+import { ShopCategories, ShopEdits } from "./ShopDirectory";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ProductGrid } from "@/components/product/ProductGrid";
@@ -134,6 +134,7 @@ export function StorefrontSections({ category }: { category?: { id: string; slug
   return (
     <>
       <CollectionTiles collections={shownCollections} categorySlug={category?.slug} comingSoonIds={comingSoonIds} />
+      {!category && <ShopCategories />}
       {!category && <ShopEdits />}
       <LatestLaunches items={feed.latest} category={category} />
       {feed.collectionRows.map((row) => (

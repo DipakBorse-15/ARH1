@@ -89,10 +89,10 @@ export function productTypeWord(productName, categoryName) {
 
 function pieces(product, variant) {
   return {
-    type: productTypeWord(product.name, product.category && product.category.name),
+    type: variant.attributes?.jewellery_type || productTypeWord(product.name, product.category && product.category.name),
     color: titleCase(variant.color || ""),
-    fabric: titleCase(firstOf(variant.fabric_type)),
-    work: titleCase(firstOf(variant.work_type)),
+    fabric: titleCase(firstOf(variant.attributes?.base_metal || variant.fabric_type)),
+    work: titleCase(firstOf(variant.attributes?.jewellery_style || variant.work_type)),
     pattern: firstOf(variant.work_pattern).toLowerCase(),
     occasion: firstOf(variant.best_for).toLowerCase(),
     included: String(variant.included_components || "").replace(/\s+/g, " ").trim().toLowerCase(),
@@ -142,9 +142,13 @@ export function variantSeoDescription(product, variant) {
 export function missingSeoFields(variant) {
   const missing = [];
   if (!String(variant.color || "").trim()) missing.push("Colour");
+  if (variant.attributes?.jewellery_type) {
+    if(!variant.attributes.base_metal) missing.push("Base metal");
+  } else {
   if (!String(variant.fabric_type || "").trim()) missing.push("Fabric");
   if (!String(variant.work_type || "").trim()) missing.push("Work Type");
   if (!String(variant.work_pattern || "").trim()) missing.push("Work Pattern");
+  }
   if (!String(variant.best_for || "").trim()) missing.push("Best For (occasion)");
   if (!String(variant.included_components || "").trim()) missing.push("Included Components");
   return missing;

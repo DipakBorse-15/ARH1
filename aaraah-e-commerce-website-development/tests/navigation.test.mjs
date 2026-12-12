@@ -98,3 +98,16 @@ test("a growing catalogue keeps the number of top-level menu groups bounded", ()
   assert.equal(nav.categories.length, 60);
   assert.equal(menuGroups(nav).length, 2);
 });
+
+test("display upcoming active departments without creating empty catalogue links",()=>{
+ const nav=buildNavigation([...cats,{...make("disabled"),active:false}],cols,[product("sarees")]);
+ assert.equal(nav.menuCategories.filter(c=>!c.soon).length,1);
+ assert.equal(nav.menuCategories.find(c=>c.slug==="jewellery").soon,true);
+ assert.ok(!nav.menuCategories.some(c=>c.slug==="disabled"));
+ assert.deepEqual(nav.categories.map(c=>c.slug),["sarees"]);
+});
+test("manual Jewellery category with custom slug uses scoped, stocked types once",()=>{
+ const root={...make("custom-jewels"),name:"Jewellery"};
+ const nav=buildNavigation([root],cols,[product(root.id,{attributes:{jewellery_type:"Earrings"},collection_id:"earrings"}),product(root.id,{attributes:{jewellery_type:"Rings"},stock_quantity:0})]);
+ assert.deepEqual(nav.jewellery.map(l=>l.to),["/category/custom-jewels/all","/category/custom-jewels/all?jewellery_type=Earrings&stock=1"]);
+});

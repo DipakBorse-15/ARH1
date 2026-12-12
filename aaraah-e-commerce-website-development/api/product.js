@@ -45,7 +45,7 @@ export default async function handler(req, res) {
 
   let product;
   try {
-    const select = "name,slug,brand,description,category:categories(name),variants:product_variants(sku,color,fabric_type,work_type,work_pattern,best_for,included_components,price,sale_price,stock_quantity,is_available,active,sort_order,images:product_images(url,sort_order))";
+    const select = "name,slug,brand,description,category:categories(name),variants:product_variants(sku,color,attributes,fabric_type,work_type,work_pattern,best_for,included_components,price,sale_price,stock_quantity,is_available,active,sort_order,images:product_images(url,sort_order))";
     const r = await fetch(
       `${base}/rest/v1/products?select=${encodeURIComponent(select)}&slug=eq.${encodeURIComponent(slug)}&active=eq.true&limit=1`,
       { headers: sbHeaders(key) }

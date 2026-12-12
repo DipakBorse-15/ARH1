@@ -1,9 +1,11 @@
+import {specKeys,specLabels,type Specs} from "./jewellery";
 import * as XLSX from "xlsx";
 import { importNumber as num } from "./importNumbers";
 import { normalizeMainColor } from "./mainColor";
 import { EXAMPLE_SKU_PREFIX } from "./listingSample";
 
 export interface ParsedVariant {
+  attributes?:Specs;
   sku: string;
   color: string;
   colorGroup: string;
@@ -101,6 +103,8 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParsedProduct[] {
     if (children.length === 0) return;
     const name = parentNames.get(parentSku) || firstValue(children[0].arr, colIndex, "Item Name");
 
+    const productType=firstValue(children[0].arr,colIndex,"Product Type");
+    const checkTypes=colIndex.has("Jewellery type")||children.some(c=>/^jewell?ery$/i.test(firstValue(c.arr,colIndex,"Product Type")));
     const variants: ParsedVariant[] = children.map(({ sku, arr }) => {
       const mainImg = firstValue(arr, colIndex, "Main Image URL");
       const otherImgs = allValues(arr, colIndex, "Other Image URL");
@@ -110,7 +114,17 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParsedProduct[] {
       const mrp = num(firstValue(arr, colIndex, "MRP")) ?? 0;
       const sellingPrice = num(firstValue(arr, colIndex, "Selling Price"));
 
+      const attributes:Specs={};
+      for(const key of specKeys){
+        const value=firstValue(arr,colIndex,specLabels[key]);
+        if(value) attributes[key]=value;
+      }
+      const size=firstValue(arr,colIndex,"Size");
+      if(size) attributes.size=size;
+      if(checkTypes && firstValue(arr,colIndex,"Product Type").toLowerCase()!==productType.toLowerCase())
+        throw new Error("Use the same Product Type for every child of "+parentSku);
       return {
+        ...(Object.keys(attributes).length?{attributes}:{}),
         sku,
         // Map Color = Second Color (variation, shown only on the product page); Main Color = filter + card colour.
         // If one of them is empty the other is used, so no colour is ever lost.
@@ -138,7 +152,7 @@ export function parseWorkbook(wb: XLSX.WorkBook): ParsedProduct[] {
     products.push({
       parentSku,
       name,
-      productType: firstValue(children[0].arr, colIndex, "Product Type"),
+      productType,
       variants,
     });
   });

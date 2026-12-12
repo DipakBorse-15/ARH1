@@ -1,10 +1,11 @@
+import {jewelleryCategory,specError,type Specs} from "@/lib/jewellery";
 import { useEffect, useRef, useState } from "react";
 import { importVariantProblem } from "@/lib/importNumbers";
 import { MAX_LISTING_FILE_BYTES, readListingFile, type ParsedProduct, type ParsedVariant } from "@/lib/listingImport";
 import { supabase, friendlyError } from "@/lib/supabase";
 import { useToast } from "@/contexts/ToastContext";
 import { shortSlug } from "@/lib/slugs";
-import { downloadListingSample } from "@/lib/listingSample";
+import { downloadJewellery, downloadListingSample } from "@/lib/listingSample";
 
 /**
  * Bulk import from the AARAAH "Uploader.xlsx" template (see its Details sheet
@@ -87,9 +88,15 @@ const norm = (x: string) => x.toLowerCase().replace(/[_&-]+/g, " ").replace(/\s+
  * Import never creates categories: a type that matches nothing returns null and the
  * product is skipped with a clear message (add the category in admin first).
  */
+function rowProblem(v: ParsedVariant,p:{productType:string},categories:CategoryRow[]){
+  const category=matchCategory(p.productType,categories);
+  const jewellery=jewelleryCategory(category)||jewelleryCategory({name:p.productType});
+  return importVariantProblem(v)||(jewellery?specError(v.attributes||{}):v.attributes?.jewellery_type?"Set Product Type to Jewellery":"");
+}
 function matchCategory(productType: string, categories: CategoryRow[]): CategoryRow | null {
   const label = norm(productType);
   if (!label) return null;
+  if(jewelleryCategory({name:label}))return categories.find(jewelleryCategory)||null;
   const mappedSlug = PRODUCT_TYPE_TO_CATEGORY_SLUG[label];
   if (mappedSlug) {
     const hit = categories.find((c) => c.slug === mappedSlug);
@@ -166,7 +173,7 @@ export default function ImportPage() {
         const categoryId = matchCategory(p.productType, categories)?.id ?? null;
 
         const goodVariants = p.variants.filter((v) => {
-          const problem = importVariantProblem(v) || ((skuCounts.get(v.sku) ?? 0) > 1 ? "Excel me SKU duplicate hai" : null);
+          const problem = rowProblem(v,p,categories) || ((skuCounts.get(v.sku) ?? 0) > 1 ? "Excel me SKU duplicate hai" : null);
           if (problem) {
             hadProblems = true;
             addLog(`⚠️ ${v.sku}: ${problem}, ye colour skip hua`);
@@ -178,16 +185,18 @@ export default function ImportPage() {
 
         const { data: existing, error: findErr } = await supabase
           .from("products")
-          .select("id, name")
+          .select("id, name, category_id")
           .eq("parent_sku", p.parentSku)
           .maybeSingle();
         if (findErr) throw findErr;
+        const jewellery=jewelleryCategory(categories.find(c=>c.id===categoryId));
+        if(existing && existing.category_id!==categoryId && (jewellery || jewelleryCategory(categories.find(c=>c.id===existing.category_id)))) throw new Error("Parent SKU belongs to a different category.");
 
         // Check SKU ownership before creating the parent.
-        const candidates: { v: ParsedVariant; priorVariant: { id: string; product_id: string } | null }[] = [];
+        const candidates: { v: ParsedVariant; priorVariant: { id: string; product_id: string; attributes: Specs|null } | null }[] = [];
         for (const v of goodVariants) {
           const { data: priorVariant, error: priorError } = await supabase
-            .from("product_variants").select("id, product_id").eq("sku", v.sku).maybeSingle();
+            .from("product_variants").select("id, product_id, attributes").eq("sku", v.sku).maybeSingle();
           if (priorError) throw priorError;
           if (priorVariant && priorVariant.product_id !== existing?.id) {
             hadProblems = true;
@@ -256,7 +265,8 @@ export default function ImportPage() {
                 best_for: v.bestFor,
                 manufacturer: v.manufacturer,
                 included_components: v.includedComponents,
-                fabric_type: v.fabricType,
+                fabric_type: jewellery?null:v.fabricType,
+                ...(jewellery?{attributes:{...priorVariant?.attributes,...v.attributes}}:{}),
                 search_keywords: v.searchKeywords,
                 sort_order: priorVariant ? i : offset + i,
           };
@@ -307,7 +317,7 @@ export default function ImportPage() {
     }
   }
 
-  const invalidRows = parsed.reduce((n, p) => n + p.variants.filter((v) => importVariantProblem(v)).length, 0);
+  const invalidRows = parsed.reduce((n, p) => n + p.variants.filter((v) => rowProblem(v,p,categories)).length, 0);
   const totalVariants = parsed.reduce((n, p) => n + p.variants.length, 0);
   const totalImages = parsed.reduce((n, p) => n + p.variants.reduce((m, v) => m + v.images.length, 0), 0);
 
@@ -327,6 +337,7 @@ export default function ImportPage() {
         >
           Sample Excel download (saare columns)
         </button>
+        <button type="button" onClick={downloadJewellery} className="ml-2 rounded-full bg-rose-900 px-4 py-2 text-sm font-semibold text-white">Download Jewellery Excel</button>
         <p className="mt-1 text-xs text-stone-500">Isse download karke bharo aur niche upload karo. Sheet &quot;Details&quot; me har column samjhaya hai.</p>
       </div>
 
@@ -390,8 +401,8 @@ export default function ImportPage() {
                         <div className="aspect-[3/4] w-full rounded" style={{ backgroundColor: hexFor(v.color) }} />
                       )}
                       <p className="mt-1 truncate text-[10px] text-stone-600">{v.color}</p>
-                      {importVariantProblem(v) ? (
-                        <p className="text-[10px] font-semibold text-red-600">{importVariantProblem(v)} · skip</p>
+                      {rowProblem(v,p,categories) ? (
+                        <p className="text-[10px] font-semibold text-red-600">{rowProblem(v,p,categories)} · skip</p>
                       ) : (
                         <p className="text-[10px] font-semibold text-stone-900">₹{v.salePrice ?? v.price} · {v.images.length} img</p>
                       )}

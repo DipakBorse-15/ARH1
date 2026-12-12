@@ -1,3 +1,5 @@
+import { JewelleryFields } from "@/components/admin/JewelleryFields";
+import { jewelleryCategory, specError, type Specs } from "@/lib/jewellery";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizeMainColor } from "@/lib/mainColor";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -26,6 +28,7 @@ const labelClass = "mb-1 block text-xs font-medium text-stone-600";
 type Step = "ask" | "parent" | "pick" | "child";
 
 interface ChildForm {
+  attributes: Specs;
   color: string;
   color_hex: string;
   color_group: string;
@@ -50,6 +53,7 @@ interface ChildForm {
 }
 
 const EMPTY_CHILD: ChildForm = {
+  attributes:{},
   color: "",
   color_hex: "#7a1730",
   color_group: "",
@@ -80,6 +84,7 @@ export default function NewListingPage() {
   const { show } = useToast();
   const [params] = useSearchParams();
   const [step, setStep] = useState<Step>("ask");
+  const [categoriesReady,setCategoriesReady]=useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [parents, setParents] = useState<ParentOption[]>([]);
@@ -87,6 +92,8 @@ export default function NewListingPage() {
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const jewellery=categories.find(jewelleryCategory);
+  const isJewel=jewelleryCategory(categories.find(c=>c.id===parent?.category_id));
   const [pName, setPName] = useState("");
   const [pSku, setPSku] = useState("");
   const [pCategory, setPCategory] = useState("");
@@ -100,7 +107,14 @@ export default function NewListingPage() {
   const draft = useRef<{ saved: ProductVariant; uploaded: number; files: File[] } | null>(null);
 
   useEffect(() => {
-    fetchCategories().then(setCategories).catch(() => {});
+    fetchCategories().then(list=>{
+      setCategories(list);setCategoriesReady(true);
+      if(params.get("type")==="jewellery"){
+        const existing=list.find(jewelleryCategory);
+        if(existing){setPCategory(existing.id);setStep("parent")}
+        else show("Check that Jewellery is active in Categories.","error");
+      }
+    }).catch(()=>show("Could not load categories. Please reload.","error"));
     fetchCollections().then(setCollections).catch(() => {});
     reloadParents().then((list) => {
       // Coming back from the product page's own shortcut: /admin/products/new?parent=<id>
@@ -181,6 +195,7 @@ export default function NewListingPage() {
         color_group: "",
         price: String(last.price ?? ""),
         sale_price: last.sale_price != null ? String(last.sale_price) : "",
+        attributes: {...last.attributes},
         size: last.attributes?.size || "",
         fabric_type: last.fabric_type || "",
         work_type: last.work_type || "",
@@ -229,6 +244,8 @@ export default function NewListingPage() {
   async function handleSaveChild(e: React.FormEvent, addAnother: boolean) {
     e.preventDefault();
     if (!parent || busy.current) return;
+    if(!categoriesReady){show("Category details unavailable. Reload before saving.","error");return;}
+    if(isJewel && specError(child.attributes)){show(specError(child.attributes),"error");return;}
     const problem = validateChild();
     if (problem) {
       show(problem, "error");
@@ -250,10 +267,10 @@ export default function NewListingPage() {
         stock_quantity: stock,
         is_available: stock > 0,
         active: false,
-        attributes: child.size.trim() ? { size: child.size.trim() } : {},
-        fabric_type: child.fabric_type.trim() || null,
-        work_type: child.work_type.trim() || null,
-        work_pattern: child.work_pattern.trim() || null,
+        attributes: {...(isJewel?child.attributes:{}),size:child.size.trim()||undefined},
+        fabric_type: isJewel ? null : child.fabric_type.trim() || null,
+        work_type: isJewel ? null : child.work_type.trim() || null,
+        work_pattern: isJewel ? null : child.work_pattern.trim() || null,
         best_for: child.best_for.trim() || null,
         included_components: child.included_components.trim() || null,
         manufacturer: child.manufacturer.trim() || null,
@@ -320,10 +337,11 @@ export default function NewListingPage() {
       {step === "ask" && (
         <div className="rounded-2xl border border-stone-200 bg-white p-6">
           <p className="mb-4 text-sm font-medium text-stone-800">Jo listing kar rahe ho wo kaunsi hai?</p>
+          <button type="button" disabled={!categoriesReady} onClick={()=>{if(!jewellery){show("Check that Jewellery is active in Categories.","error");return;}setPCategory(jewellery.id);setStep("parent")}} className="mb-4 w-full rounded-xl border border-rose-900 bg-rose-50 p-4 text-left font-semibold text-rose-950 disabled:opacity-50">+ Jewellery listing</button>
           <div className="grid gap-3 sm:grid-cols-2">
             <button
               type="button"
-              onClick={() => setStep("parent")}
+              onClick={() => {setPCategory("");setStep("parent")}}
               className="rounded-xl border border-stone-300 p-4 text-left hover:border-rose-900"
             >
               <span className="block font-semibold text-stone-900">Parent</span>
@@ -343,14 +361,14 @@ export default function NewListingPage() {
 
       {step === "parent" && (
         <form onSubmit={handleCreateParent} className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-6 sm:grid-cols-2">
-          <p className="sm:col-span-2 text-sm font-medium text-stone-800">Naya parent (sirf group)</p>
+          <p className="sm:col-span-2 text-sm font-medium text-stone-800">{jewellery && pCategory===jewellery.id ? "New jewellery design · Add price, stock and photos next" : "Naya parent (sirf group)"}</p>
           <div className="sm:col-span-2">
             <label className={labelClass}>Parent name *</label>
-            <input value={pName} onChange={(e) => setPName(e.target.value)} className={inputClass} placeholder="AARAAH Women's Georgette ... Saree with Unstitched Blouse Piece" />
+            <input value={pName} onChange={(e) => setPName(e.target.value)} className={inputClass} placeholder={jewellery&&jewellery.id===pCategory?"Lotus drop earrings":"AARAAH Women's Georgette Saree"} />
           </div>
           <div>
             <label className={labelClass}>Parent SKU *</label>
-            <input value={pSku} onChange={(e) => setPSku(e.target.value)} className={inputClass} placeholder="111S101-P" />
+            <input value={pSku} onChange={(e) => setPSku(e.target.value)} className={inputClass} placeholder={jewellery&&jewellery.id===pCategory?"J01-P":"111S101-P"} />
           </div>
           <div>
             <label className={labelClass}>Category</label>
@@ -383,7 +401,7 @@ export default function NewListingPage() {
           </p>
           <div className="sm:col-span-2 flex gap-3">
             <button disabled={saving} className="rounded-full bg-rose-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
-              {saving ? "Saving…" : "Parent banao, phir colour jodo"}
+              {saving ? "Saving…" : "Parent banao, phir details jodo"}
             </button>
             <button type="button" onClick={() => setStep("ask")} className="text-sm text-stone-600 underline">
               Peeche
@@ -417,7 +435,7 @@ export default function NewListingPage() {
             {shown.length === 0 && <li className="px-3 py-4 text-sm text-stone-500">Koi parent nahi mila.</li>}
           </ul>
           <div className="mt-4 flex items-center gap-4">
-            <button type="button" onClick={() => setStep("parent")} className="rounded-full border border-rose-900 px-4 py-2 text-sm font-semibold text-rose-900">
+            <button type="button" onClick={() => {setPCategory("");setStep("parent")}} className="rounded-full border border-rose-900 px-4 py-2 text-sm font-semibold text-rose-900">
               + Naya parent banao
             </button>
             <button type="button" onClick={() => setStep("ask")} className="text-sm text-stone-600 underline">
@@ -443,13 +461,13 @@ export default function NewListingPage() {
           <fieldset disabled={saving || !!draftId} className="min-w-0 space-y-4">
           <section className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-6 sm:grid-cols-2">
             <p className="sm:col-span-2 text-sm font-semibold text-stone-800">Colour, SKU, price</p>
-            <Field label="Main Color * (customer filter + card par dikhega)" value={child.color_group} onChange={(v) => setC("color_group", v)} placeholder="Blue" />
-            <Field label="Second Color * (variation, sirf product page par dikhega)" value={child.color} onChange={(v) => setC("color", v)} placeholder="Royal Blue" />
+            <Field label="Main Color * (customer filter + card par dikhega)" value={child.color_group} onChange={(v) => setC("color_group", v)} placeholder={isJewel?"Gold":"Blue"} />
+            <Field label="Second Color * (variation, sirf product page par dikhega)" value={child.color} onChange={(v) => setC("color", v)} placeholder={isJewel?"Antique Gold":"Royal Blue"} />
             <div>
               <label className={labelClass}>Colour hex (swatch)</label>
               <input type="color" value={child.color_hex} onChange={(e) => setC("color_hex", e.target.value)} className="h-9 w-full rounded-lg border border-stone-300" />
             </div>
-            <Field label="SKU *" value={child.sku} onChange={(v) => setC("sku", v)} placeholder="111S101-BLU" />
+            <Field label="SKU *" value={child.sku} onChange={(v) => setC("sku", v)} placeholder={isJewel?"J01-GOLD":"111S101-BLU"} />
             <Field label="Price (₹) *" type="number" value={child.price} onChange={(v) => setC("price", v)} />
             <Field label="Sale price (₹)" type="number" value={child.sale_price} onChange={(v) => setC("sale_price", v)} />
             <Field label="Stock" type="number" value={child.stock_quantity} onChange={(v) => setC("stock_quantity", v)} />
@@ -460,11 +478,12 @@ export default function NewListingPage() {
 
           <section className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-6 sm:grid-cols-2">
             <p className="sm:col-span-2 text-sm font-semibold text-stone-800">Details (yahi Google title/description banate hain)</p>
+            {isJewel?<JewelleryFields value={child.attributes} onChange={v=>setC("attributes",v)}/>:<>
             <Field label="Fabric" value={child.fabric_type} onChange={(v) => setC("fabric_type", v)} placeholder="Georgette" />
             <Field label="Work type" value={child.work_type} onChange={(v) => setC("work_type", v)} placeholder="Embroidery" />
-            <Field label="Work pattern" value={child.work_pattern} onChange={(v) => setC("work_pattern", v)} placeholder="Floral" />
+            <Field label="Work pattern" value={child.work_pattern} onChange={(v) => setC("work_pattern", v)} placeholder="Floral" /></>}
             <Field label="Best for (occasion)" value={child.best_for} onChange={(v) => setC("best_for", v)} placeholder="Wedding" />
-            <Field label="Included components" value={child.included_components} onChange={(v) => setC("included_components", v)} placeholder="Saree, Blouse Piece" />
+            <Field label="Included components" value={child.included_components} onChange={(v) => setC("included_components", v)} placeholder={isJewel?"1 pair of earrings":"Saree, Blouse Piece"} />
             <Field label="Manufacturer" value={child.manufacturer} onChange={(v) => setC("manufacturer", v)} />
             <div className="sm:col-span-2">
               <label className={labelClass}>Description</label>

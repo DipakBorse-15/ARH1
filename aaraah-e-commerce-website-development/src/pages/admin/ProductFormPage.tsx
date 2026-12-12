@@ -1,3 +1,5 @@
+import { JewelleryFields } from "@/components/admin/JewelleryFields";
+import { jewelleryCategory, specError, type Specs } from "@/lib/jewellery";
 import { StoreProductLink } from "@/components/product/StoreProductLink";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -38,7 +40,7 @@ const EMPTY_PRODUCT: Partial<Product> = {
   active: true,
 };
 
-const EMPTY_VARIANT = { color: "", color_group: "", color_hex: "#7a1730", size: "", sku: "", price: 0, sale_price: "", stock_quantity: 0 };
+const EMPTY_VARIANT = { attributes:{} as Specs,best_for:"",included_components:"", color: "", color_group: "", color_hex: "#7a1730", size: "", sku: "", price: 0, sale_price: "", stock_quantity: 0 };
 
 export default function ProductFormPage() {
   const { id } = useParams();
@@ -55,6 +57,7 @@ export default function ProductFormPage() {
   const [product, setProduct] = useState<Partial<Product> & { id?: string }>(EMPTY_PRODUCT);
   const [bulletsText, setBulletsText] = useState("");
   const [variants, setVariants] = useState<ProductVariant[]>([]);
+  const isJewel=jewelleryCategory(categories.find(c=>c.id===product.category_id));
   const [newVariant, setNewVariant] = useState(EMPTY_VARIANT);
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
@@ -130,6 +133,7 @@ export default function ProductFormPage() {
   async function handleAddVariant(e: React.FormEvent) {
     e.preventDefault();
     if (!product.id) return;
+    if(isJewel && specError(newVariant.attributes)){show(specError(newVariant.attributes),"error");return}
     const numberProblem = checkNumbers(newVariant.price, newVariant.sale_price, newVariant.stock_quantity);
     if (numberProblem) {
       show(numberProblem, "error");
@@ -145,7 +149,8 @@ export default function ProductFormPage() {
         color: newVariant.color.trim(),
         color_group: normalizeMainColor(newVariant.color_group),
         color_hex: newVariant.color_hex,
-        attributes: newVariant.size.trim() ? { size: newVariant.size.trim() } : {},
+        attributes: {...(isJewel?newVariant.attributes:{}),size:newVariant.size.trim()||undefined},
+        ...(isJewel?{best_for:newVariant.best_for||null,included_components:newVariant.included_components||null}:{}),
         sku: newVariant.sku,
         price: Number(newVariant.price),
         sale_price: newVariant.sale_price && Number(newVariant.sale_price) < Number(newVariant.price) ? Number(newVariant.sale_price) : null,
@@ -257,7 +262,7 @@ export default function ProductFormPage() {
             Edit full design ({variants.length} colours) →
           </button>
         </div>
-        <VariantCard
+        <VariantCard isJewel={isJewel}
           key={focusedVariant.id}
           variant={focusedVariant}
           onUpdate={handleUpdateVariant}
@@ -327,7 +332,7 @@ export default function ProductFormPage() {
           rows={3}
         />
         <textarea
-          placeholder="Bullet points — one per line (e.g. Pure silk fabric)"
+          placeholder="Bullet points — one feature per line"
           value={bulletsText}
           onChange={(e) => setBulletsText(e.target.value)}
           className={`${inputClass} sm:col-span-2`}
@@ -346,7 +351,7 @@ export default function ProductFormPage() {
 
           <div className="mb-6 space-y-4">
             {variants.map((v) => (
-              <VariantCard
+              <VariantCard isJewel={isJewel}
                 key={v.id}
                 variant={v}
                 onUpdate={handleUpdateVariant}
@@ -369,7 +374,12 @@ export default function ProductFormPage() {
             <input list="main-color-suggestions" placeholder="Main Color * (filter + card, e.g. Red)" required value={newVariant.color_group} onChange={(e) => setNewVariant({ ...newVariant, color_group: e.target.value })} className={inputClass} />
             <input placeholder="Second Color * (variation, e.g. Maroon)" required value={newVariant.color} onChange={(e) => setNewVariant({ ...newVariant, color: e.target.value })} className={inputClass} />
             <input type="color" value={newVariant.color_hex} onChange={(e) => setNewVariant({ ...newVariant, color_hex: e.target.value })} className="h-10 w-full rounded-lg border border-stone-300" />
-            <input placeholder="Sizes (optional, e.g. S, M, L, XL)" value={newVariant.size} onChange={(e) => setNewVariant({ ...newVariant, size: e.target.value })} className={inputClass} />
+            {isJewel && <div className="col-span-full grid gap-3 sm:grid-cols-2">
+ <JewelleryFields value={newVariant.attributes||{}} onChange={attributes=>setNewVariant({...newVariant,attributes})}/>
+ <label className="text-sm">Occasion<input className={inputClass} value={newVariant.best_for||""} onChange={e=>setNewVariant({...newVariant,best_for:e.target.value})}/></label>
+ <label className="text-sm">Included components<input className={inputClass} value={newVariant.included_components||""} onChange={e=>setNewVariant({...newVariant,included_components:e.target.value})}/></label>
+ </div>}
+ <input placeholder="Sizes (optional, e.g. S, M, L, XL)" value={newVariant.size} onChange={(e) => setNewVariant({ ...newVariant, size: e.target.value })} className={inputClass} />
             <input placeholder="SKU (unique)" required value={newVariant.sku} onChange={(e) => setNewVariant({ ...newVariant, sku: e.target.value })} className={inputClass} />
             <input type="number" placeholder="Price" required min="0.01" step="0.01" value={Number.isNaN(newVariant.price) ? "" : newVariant.price} onChange={(e) => setNewVariant({ ...newVariant, price: e.target.value === "" ? NaN : Number(e.target.value) })} className={inputClass} />
             <input type="number" min="0.01" step="0.01" placeholder="Sale price (optional)" value={newVariant.sale_price} onChange={(e) => setNewVariant({ ...newVariant, sale_price: e.target.value })} className={inputClass} />
@@ -385,6 +395,7 @@ export default function ProductFormPage() {
 }
 
 function VariantCard({
+  isJewel,
   variant,
   onUpdate,
   onDelete,
@@ -392,6 +403,7 @@ function VariantCard({
   onDeleteImage,
   onReorderImages,
 }: {
+  isJewel:boolean;
   variant: ProductVariant;
   onUpdate: (v: ProductVariant, original: ProductVariant) => Promise<ProductVariant | null>;
   onDelete: (id: string) => void;
@@ -399,6 +411,7 @@ function VariantCard({
   onDeleteImage: (imageId: string) => void;
   onReorderImages: (variantId: string, orderedImageIds: string[]) => Promise<void>;
 }) {
+  const {show}=useToast();
   const [local, setLocal] = useState(variant);
   const [base, setBase] = useState(variant);
   const [savingVariant, setSavingVariant] = useState(false);
@@ -408,6 +421,7 @@ function VariantCard({
   function loadLatest() { setBase(variant); setLocal(variant); }
   async function saveLocal() {
     if (stale || savingVariant) return;
+    if(isJewel && specError(local.attributes||{})){show(specError(local.attributes||{}),"error");return}
     setSavingVariant(true);
     try {
       const saved = await onUpdate(local, base);
@@ -517,8 +531,13 @@ function VariantCard({
         <p className="text-stone-400">MRP preview: {formatINR(local.price)}</p>
       </div>
 
-      <textarea
-        placeholder="Variant-specific info (fabric care, fit notes, etc.)"
+      {isJewel && <div className="col-span-full grid gap-3 sm:grid-cols-2">
+ <JewelleryFields value={local.attributes||{}} onChange={attributes=>setLocal({...local,attributes})}/>
+ <label className="text-sm">Occasion<input className={inputClass} value={local.best_for||""} onChange={e=>setLocal({...local,best_for:e.target.value})}/></label>
+ <label className="text-sm">Included components<input className={inputClass} value={local.included_components||""} onChange={e=>setLocal({...local,included_components:e.target.value})}/></label>
+ </div>}
+ <textarea
+        placeholder="Variant-specific info"
         value={local.variant_info ?? ""}
         onChange={(e) => setLocal({ ...local, variant_info: e.target.value })}
         className={`${inputClass} mt-3 w-full`}

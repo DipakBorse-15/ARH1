@@ -1,3 +1,4 @@
+import { facets, type Facet } from "@/lib/jewellery";
 import { choices, hasValue, matchesVariant, words } from "@/lib/discovery";
 import { supabase } from "@/lib/supabase";
 import { resizeImage } from "@/lib/imageResize";
@@ -106,7 +107,7 @@ function sortVariantImages(product: ProductWithVariants): ProductWithVariants {
   };
 }
 
-export interface ProductFilters {
+export interface ProductFilters extends Partial<Record<Facet,string>> {
   categorySlug?: string;
   collectionSlug?: string;
   search?: string;
@@ -136,6 +137,7 @@ export interface ProductFilterResult {
   /** Colour / size choices of the WHOLE category or collection (not narrowed by the colour/size/price/stock filters). */
   colors: string[];
   sizes: string[];
+  jewellery:Partial<Record<Facet,string[]>>;
   fabrics: string[];
   occasions: string[];
 }
@@ -254,7 +256,7 @@ function textHits(raw: string) {
 
 export async function fetchProducts(filters: ProductFilters = {}, resolved: { categoryId?: string; collectionId?: string } = {}): Promise<ProductFilterResult> {
   const { categorySlug, collectionSlug, search, page = 1, pageSize = 24 } = filters;
-  const empty: ProductFilterResult = { cards: [], total: 0, colors: [], sizes: [], fabrics: [], occasions: [] };
+  const empty: ProductFilterResult = { cards: [], total: 0, colors: [], sizes: [], jewellery:{},fabrics: [], occasions: [] };
 
   // Category / collection pages: ONE lean list of all cards (the same list Home uses: from our own server's
   // 2-minute cache, never a per-visitor Supabase download) and every filter / sort / page is done here, per COLOUR.
@@ -299,6 +301,7 @@ export async function fetchProducts(filters: ProductFilters = {}, resolved: { ca
       product.name.toLowerCase().includes(sku) || product.brand?.toLowerCase().includes(sku) ||
       matchesVariant(tokens, product, variant));
   }
+  const jewellery=Object.fromEntries(facets.map(key=>[key,choices(rows.map(r=>r.variant.attributes?.[key]))]));
   const fabrics = choices(rows.map(r => r.variant.fabric_type));
   const occasions = choices(rows.map(r => r.variant.best_for));
   // Only explicitly assigned Main Colors are filter options.
@@ -309,6 +312,7 @@ export async function fetchProducts(filters: ProductFilters = {}, resolved: { ca
   const colors = Array.from(mainColors).sort((a, b) => a.localeCompare(b));
   const sizes = collectSizes(rows.map(({ variant }) => variant));
 
+  if (facets.some(key=>filters[key])) rows=rows.filter(({variant})=>facets.every(key=>hasValue(variant.attributes?.[key]??null,filters[key])));
   if (filters.fabric || filters.occasion) rows = rows.filter(({variant}) =>
     hasValue(variant.fabric_type, filters.fabric) && hasValue(variant.best_for, filters.occasion));
   if (filters.color) {
@@ -349,7 +353,7 @@ export async function fetchProducts(filters: ProductFilters = {}, resolved: { ca
   }
 
   const start = (page - 1) * pageSize;
-  return { cards: cards.slice(start, start + pageSize), total: cards.length, colors, sizes, fabrics, occasions };
+  return { cards: cards.slice(start, start + pageSize), total: cards.length, colors, sizes, jewellery, fabrics, occasions };
 }
 
 // Start the product read while the route chunk downloads. Consume it once;

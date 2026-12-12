@@ -258,6 +258,8 @@ export interface HeroSlide {
 }
 
 export interface SiteSettings {
+  desktop_header_layout?: import("@/lib/headerLayouts").HeaderLayout;
+  mobile_header_layout?: import("@/lib/headerLayouts").HeaderLayout;
   id: true;
   logo_url: string | null;
   site_name: string;

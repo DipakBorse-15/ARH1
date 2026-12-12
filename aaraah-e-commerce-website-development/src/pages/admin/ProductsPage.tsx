@@ -352,6 +352,7 @@ export default function AdminProductsPage() {
           <Link to="/admin/import" className="rounded-full border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50">
             Import Excel
           </Link>
+          <Link to="/admin/products/new?type=jewellery" className="rounded-full border border-rose-900 px-5 py-2.5 text-sm font-semibold text-rose-900">+ Jewellery</Link>
           <Link to="/admin/products/new" className="rounded-full bg-rose-900 px-5 py-2.5 text-sm font-semibold text-white">
             + New listing
           </Link>

@@ -1,8 +1,9 @@
+import {facets} from "@/lib/jewellery";
 import { useEffect, useState } from "react";
 import { choices, matchesWords, words } from "@/lib/discovery";
 import { loadCardFeed } from "@/services/products";
 
-export function SearchSuggestions({query}: {query: string}) {
+export function SearchSuggestions({query, id = "catalogue-suggestions"}: {query: string; id?: string}) {
   const [items,setItems] = useState<string[]>([]);
   useEffect(() => {
     let alive = true;
@@ -16,7 +17,7 @@ export function SearchSuggestions({query}: {query: string}) {
           if (!product.active) continue;
           const available = product.variants.filter(v => v.active && v.is_available && v.stock_quantity > 0);
           if (!available.length) continue;
-          const labels = [product.name, ...choices(available.flatMap(v => [v.fabric_type,v.best_for])), ...available.map(v=>v.sku)];
+          const labels = [product.name, ...(available.some(v=>v.attributes?.jewellery_type)?["Jewellery"]:[]), ...choices(available.flatMap(v => [v.fabric_type,v.best_for,...facets.map(key=>v.attributes?.[key])])), ...available.map(v=>v.sku)];
           for (const label of labels) {
             if (label && label.length <= 80 && matchesWords(tokens,label)) names.add(label);
           }
@@ -27,5 +28,5 @@ export function SearchSuggestions({query}: {query: string}) {
     }, 140);
     return () => { alive = false; window.clearTimeout(timer); };
   },[query]);
-  return <datalist id="catalogue-suggestions">{items.map(item => <option key={item} value={item}/>)}</datalist>;
+  return <datalist id={id}>{items.map(item => <option key={item} value={item}/>)}</datalist>;
 }

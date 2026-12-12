@@ -6,11 +6,8 @@ import type { ShopLink } from "@/lib/storeNavigation";
 
 function CategoryTile({ item }: { item: ShopLink }) {
   const [failed, setFailed] = useState(false);
-  return (
-    <Link
-      to={item.to}
-      className="group w-[96px] shrink-0 snap-start text-center text-sm font-medium text-rose-950 sm:w-[126px] xl:w-[144px]"
-    >
+  const tile = (
+    <>
       <span className="mx-auto grid size-20 place-items-center overflow-hidden rounded-full border border-amber-800/35 bg-amber-100 p-1 sm:size-28">
         {item.image && !failed ? (
           <img
@@ -29,6 +26,15 @@ function CategoryTile({ item }: { item: ShopLink }) {
         )}
       </span>
       <span className="mt-2 block leading-5 [overflow-wrap:anywhere] group-hover:underline">{item.name}</span>
+      {item.soon && <span className="block text-[10px] uppercase tracking-widest text-rose-900">Coming Soon</span>}
+    </>
+  );
+  const style = "w-[96px] shrink-0 snap-start text-center text-sm font-medium text-rose-950 sm:w-[126px] xl:w-[144px]";
+  return item.soon ? (
+    <div className={style}>{tile}</div>
+  ) : (
+    <Link className={"group " + style} to={item.to}>
+      {tile}
     </Link>
   );
 }
@@ -94,18 +100,18 @@ export function ShopCategories() {
           Array.from({ length: 6 }, (_, i) => (
             <div key={i} aria-hidden className="mx-auto size-20 shrink-0 rounded-full bg-amber-100 sm:size-28" />
           ))
-        ) : nav.categories.length === 1 ? (
+        ) : nav.menuCategories.length === 1 && !nav.menuCategories[0].soon ? (
           <div className="mx-auto flex items-center justify-center gap-3 sm:gap-8">
-            <CategoryTile item={nav.categories[0]} />
+            <CategoryTile item={nav.menuCategories[0]} />
             <Link
               className="max-w-[50%] rounded-full border border-rose-900/30 px-4 py-3 text-center text-sm text-rose-950 [overflow-wrap:anywhere] hover:bg-rose-900 hover:text-white"
-              to={nav.categories[0].to + "/all"}
+              to={nav.menuCategories[0].to + "/all"}
             >
-              View all {nav.categories[0].name} →
+              View all {nav.menuCategories[0].name} →
             </Link>
           </div>
-        ) : nav.categories.length ? (
-          nav.categories.map((item) => <CategoryTile key={item.to + item.image} item={item} />)
+        ) : nav.menuCategories.length ? (
+          nav.menuCategories.map((item) => <CategoryTile key={item.to + item.image} item={item} />)
         ) : failed ? (
           <button className="m-auto underline" onClick={retry}>
             Reload categories
@@ -121,6 +127,7 @@ export function ShopCategories() {
 export function ShopEdits() {
   const { nav } = useStoreNavigation();
   const sections = [
+    { id: "collections", title: "Shop by Collection", items: nav.collections },
     { id: "occasion", title: "Shop by Occasion", items: nav.occasions },
     { id: "fabric", title: "Shop by Fabric", items: nav.fabrics },
   ].filter((group) => group.items.length);

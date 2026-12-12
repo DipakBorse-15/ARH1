@@ -51,7 +51,7 @@ export default async function handler(req, res) {
   let variants;
   try {
     const select =
-      "sku,color,price,sale_price,stock_quantity,is_available,fabric_type,description,sort_order,images:product_images(url,sort_order),products!inner(slug,name,brand,parent_sku,description,category:categories(name,slug))";
+      "sku,color,price,sale_price,stock_quantity,is_available,attributes,fabric_type,description,sort_order,images:product_images(url,sort_order),products!inner(slug,name,brand,parent_sku,description,category:categories(name,slug))";
     variants = await rows(base, key, select, "&active=eq.true&products.active=eq.true&order=id");
   } catch (e) {
     res.status(502).send("Could not read products");
@@ -85,10 +85,10 @@ export default async function handler(req, res) {
       `<g:condition>new</g:condition>`,
       `<g:identifier_exists>no</g:identifier_exists>`,
       ...(category ? [`<g:google_product_category>${esc(category)}</g:google_product_category>`] : []),
-      ...(p.category && p.category.name ? [`<g:product_type>${esc(p.category.name)}</g:product_type>`] : []),
+      ...(p.category && p.category.name ? [`<g:product_type>${esc([p.category.name,v.attributes?.jewellery_type].filter(Boolean).join(" > "))}</g:product_type>`] : []),
       ...(p.parent_sku ? [`<g:item_group_id>${esc(p.parent_sku)}</g:item_group_id>`] : []),
       ...(color ? [`<g:color>${esc(color)}</g:color>`] : []),
-      ...(clean(v.fabric_type) ? [`<g:material>${esc(clean(v.fabric_type).split(/[,;/]/)[0].trim())}</g:material>`] : []),
+      ...(clean(v.attributes?.base_metal || v.fabric_type) ? [`<g:material>${esc(clean(v.attributes?.base_metal || v.fabric_type).split(/[,;/]/)[0].trim())}</g:material>`] : []),
       `<g:gender>female</g:gender>`,
       `<g:age_group>adult</g:age_group>`,
     ];

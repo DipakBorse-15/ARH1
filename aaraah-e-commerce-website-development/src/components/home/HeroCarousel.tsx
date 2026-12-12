@@ -33,7 +33,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
   const {pathname} = useLocation();
   const current = nav.categories.find(c=>c.to===pathname);
   const jewellery = nav.jewellery.length ? {to:nav.jewellery.find(c=>c.to.endsWith("/all"))?.to || "/sitemap#jewellery"} : undefined;
-  const secondary = current ? undefined : jewellery || arrivals;
+  const secondary = current ? undefined : arrivals || jewellery;
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [hovered, setHovered] = useState(false);
@@ -88,30 +88,30 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
       {/* All slides share one grid cell so the banner never changes height while rotating.
           Web: centred frame, 74.8% of the screen wide (max 1418px, so zooming out does not stretch it). Phones: full width. */}
       <style>{SLIDE_CSS}</style>
-      <div className="@container relative mx-auto grid aspect-[1.988] w-full overflow-hidden sm:w-[74.8%] sm:max-w-[1418px]">
+      <div className={"@container relative mx-auto grid aspect-[1.988] w-full overflow-hidden sm:w-[74.8%] sm:max-w-[1418px] "+(slides.length?"max-sm:mb-11":"")}>
         {/* Slide 1 — default banner */}
         <div
           aria-hidden={active !== 0}
           inert={active !== 0}
           className={`col-start-1 row-start-1 bg-gradient-to-br from-rose-950 via-rose-900 to-amber-800 ${slideClass(0)}`}
         >
-          <div className="mx-auto grid h-full max-w-7xl grid-cols-[1.35fr_1fr] items-center gap-[2cqw] px-[4cqw] py-[3cqw] sm:content-center sm:gap-4 sm:px-5 sm:py-3 md:grid-cols-2 lg:gap-8 lg:px-6 lg:py-8">
+          <div className="mx-auto grid h-full max-w-7xl grid-cols-[1.35fr_1fr] items-center gap-[2cqw] px-[4cqw] py-[3cqw] sm:content-center sm:gap-4 sm:px-12 sm:py-3 md:grid-cols-[1.1fr_1fr] lg:gap-8 lg:px-14 lg:py-8">
             <div className="flex flex-col justify-center gap-[1.4cqw] sm:gap-3 2xl:gap-5">
               <span className="w-fit rounded-full bg-white/10 px-[2cqw] py-[0.6cqw] text-[clamp(9px,2.5cqw,13px)] font-medium tracking-wide sm:px-3 sm:py-1 sm:text-xs">
                 {jewellery ? "Ethnic Wear & Jewellery" : "Handpicked Indian Ethnic Wear"}
               </span>
-              <h2 className="font-serif [overflow-wrap:anywhere] text-[4.6cqw] font-bold leading-tight sm:text-xl md:text-2xl lg:text-3xl xl:text-4xl 2xl:text-5xl">
+              <h2 className="font-serif [overflow-wrap:anywhere] text-[4.6cqw] font-bold leading-tight sm:text-xl md:text-2xl lg:text-[clamp(28px,3.12cqw,42px)]">
                 {current && current.name.length <= 30 ? current.name : "Drape yourself in timeless Indian elegance"}
               </h2>
               <p className="max-w-md text-[clamp(11px,3cqw,16px)] leading-snug text-rose-50/90 sm:text-sm sm:leading-normal 2xl:text-base">
-                Styles for everyday moments and festive celebrations.
+                {current ? "Styles for everyday moments and festive celebrations." : <><span className="hidden md:inline">Discover sarees, kurties, lehengas, dupattas and more, crafted for celebrations and everyday grace.</span><span className="md:hidden">For celebrations and everyday grace.</span></>}
               </p>
               <div className="flex flex-wrap gap-[1.6cqw] sm:gap-3">
                 <Link to={current ? current.to+"/all" : sarees?.to || "/search"} className="rounded-full bg-white px-[2cqw] py-[1.7cqw] text-[clamp(10px,2.8cqw,14px)] font-semibold text-rose-900 shadow-lg sm:px-4 sm:py-2 sm:text-xs xl:px-5 xl:text-sm 2xl:px-6 2xl:py-3">
                   {current ? "View all" : sarees ? "Shop Sarees" : "Shop all"}
                 </Link>
                 <Link to={secondary?.to || "/sitemap"} className="rounded-full border border-white/60 px-[2cqw] py-[1.7cqw] text-[clamp(10px,2.8cqw,14px)] font-semibold sm:px-4 sm:py-2 sm:text-xs xl:px-5 xl:text-sm 2xl:px-6 2xl:py-3">
-                  {secondary ? jewellery ? "Jewellery" : "New Arrivals" : "Explore"}
+                  {secondary ? secondary===jewellery ? "Jewellery" : "New Arrivals" : "Explore"}
                 </Link>
               </div>
             </div>
@@ -176,11 +176,12 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
           );
         })}
 
+      </div>
         {slides.length > 0 && (
-          <>
+          <div className="absolute inset-x-0 bottom-0 h-11 bg-rose-950 sm:inset-0 sm:mx-auto sm:h-auto sm:w-[74.8%] sm:max-w-[1418px] sm:bg-transparent pointer-events-none [&_button]:pointer-events-auto">
             <button type="button" onClick={() => setPaused((p) => !p)}
               aria-label={paused ? "Resume automatic slide rotation" : "Pause automatic slide rotation"}
-              className="absolute right-2 top-2 z-10 flex min-h-11 min-w-11 items-center justify-center rounded-full bg-stone-900/80 px-3 text-xs font-semibold text-white">
+              className="absolute right-2 top-2 max-sm:top-0 max-sm:right-11 z-10 flex min-h-11 min-w-11 items-center justify-center rounded-full bg-stone-900/80 px-3 text-xs font-semibold text-white">
               {paused ? "Play" : "Pause"}
             </button>
             <button
@@ -199,14 +200,14 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
             >
               ›
             </button>
-            <div className="absolute bottom-2 left-1/2 flex -translate-x-1/2">
+            <div className="absolute bottom-0 sm:bottom-2 left-1/2 max-sm:left-[40%] max-sm:max-w-[44%] max-sm:overflow-x-auto flex -translate-x-1/2">
               {Array.from({ length: total }, (_, i) => (
                 <button
                   key={i}
                   type="button"
                   aria-label={`Go to slide ${i + 1}`}
                   onClick={() => go(i, i > active ? 1 : -1)}
-                  className="flex h-11 w-11 items-center justify-center"
+                  className="flex h-11 w-11 min-w-6 items-center justify-center"
                 >
                   {/* Fixed-size button; only the dot inside is stretched (transform), so the other dots never move sideways. */}
                   <span
@@ -215,9 +216,8 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
                 </button>
               ))}
             </div>
-          </>
+          </div>
         )}
-      </div>
     </section>
   );
 }

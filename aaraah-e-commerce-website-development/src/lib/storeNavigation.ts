@@ -1,9 +1,11 @@
+import { jewelleryCategory } from "./jewellery";
 import type { Category, Collection, ProductWithVariants } from "@/types";
 import { categoryHref } from "./categoryLinks";
 import { choices } from "./discovery";
 
 export interface ShopLink {
   name: string;
+  soon?: boolean;
   to: string;
   image?: string;
   slug?: string;
@@ -14,6 +16,7 @@ export interface MenuGroup {
   links: ShopLink[];
 }
 export interface StoreNavigation {
+  menuCategories: ShopLink[];
   categories: ShopLink[];
   collections: ShopLink[];
   jewellery: ShopLink[];
@@ -24,13 +27,13 @@ export interface StoreNavigation {
 const priority = [
   "sarees",
   "saree",
+  "blouses",
+  "bottomwear",
+  "dupattas-stoles",
   "kurties-kurta-sets",
   "lehengas",
   "jewellery",
   "jewelry",
-  "dupattas-stoles",
-  "blouses",
-  "bottomwear",
 ];
 const rank = (slug: string) => (priority.includes(slug) ? priority.indexOf(slug) : priority.length);
 export const isJewellery = (slug = "") =>
@@ -46,6 +49,7 @@ export function buildNavigation(
 ): StoreNavigation {
   const active = new Map(categories.filter((c) => c.active).map((c) => [c.id, c]));
   const photos = new Map<string, string>();
+  const types = new Set<string>();
   const stocked = new Set<string>();
   const ranges = new Map<string, Set<string>>();
   const fabrics: (string | null)[] = [],
@@ -64,13 +68,18 @@ export function buildNavigation(
         members.add(id);
         ranges.set(collection, members);
       }
-      if (!isJewellery(active.get(id)?.slug)) fabrics.push(v.fabric_type);
+      if (jewelleryCategory(active.get(id))) {
+        if (v.attributes?.jewellery_type) types.add(v.attributes.jewellery_type);
+      } else if (!isJewellery(active.get(id)?.slug)) fabrics.push(v.fabric_type);
       occasions.push(v.best_for);
     }
   }
-  const visible = [...active.values()]
-    .filter((c) => stocked.has(c.id))
-    .sort((a, b) => rank(a.slug) - rank(b.slug) || a.name.localeCompare(b.name, "en"));
+  const ordered = [...active.values()].sort(
+    (a, b) =>
+      rank(a.slug.replace(/-(&|and)-/g, "-")) - rank(b.slug.replace(/-(&|and)-/g, "-")) ||
+      a.name.localeCompare(b.name, "en"),
+  );
+  const visible = ordered.filter((c) => stocked.has(c.id));
   const tiles = visible.map((c) => ({
     name: c.name,
     slug: c.slug,
@@ -78,12 +87,21 @@ export function buildNavigation(
     image: c.image || photos.get(c.id),
   }));
   const live = collections.filter((c) => c.active && ranges.has(c.id));
-  const root = visible.find((c) => isRoot(c.slug));
+  const root = visible.find(jewelleryCategory);
   const jewellery: ShopLink[] = tiles.filter((t) => isJewellery(t.slug) && !isRoot(t.slug));
   if (root) {
+    for (const name of [...types].sort())
+      jewellery.push({
+        name,
+        to: categoryHref(root.slug) + "/all?" + new URLSearchParams({ jewellery_type: name, stock: "1" }),
+      });
     // Scope even shared collections (e.g. Festive) to jewellery, using the same URL as category pages.
     for (const c of live) {
-      if (!ranges.get(c.id)?.has(root.id) || jewellery.some((t) => t.slug === c.slug)) continue;
+      if (
+        !ranges.get(c.id)?.has(root.id) ||
+        jewellery.some((t) => t.slug === c.slug || t.name.toLowerCase() === c.name.toLowerCase())
+      )
+        continue;
       jewellery.push({
         name: c.name,
         to: "/collection/" + c.slug + "?" + new URLSearchParams({ category: root.slug }),
@@ -94,6 +112,13 @@ export function buildNavigation(
   const links = (key: string, items: string[]) =>
     items.map((name) => ({ name, to: "/search?" + new URLSearchParams({ [key]: name, stock: "1" }) }));
   return {
+    menuCategories: ordered.map((c) => ({
+      name: c.name,
+      slug: c.slug,
+      image: c.image || photos.get(c.id),
+      to: categoryHref(c.slug),
+      soon: !stocked.has(c.id),
+    })),
     categories: tiles,
     collections: live.map((c) => ({ name: c.name, slug: c.slug, to: "/collection/" + c.slug })),
     jewellery,

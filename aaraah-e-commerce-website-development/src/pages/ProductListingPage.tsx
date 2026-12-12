@@ -1,3 +1,4 @@
+import {facets} from "@/lib/jewellery";
 import { filterParams, pageLinks, readFilters } from "@/lib/discovery";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -34,7 +35,7 @@ export function ProductListingPage({ mode }: { mode: Mode }) {
 
   const [taxonomy, setTaxonomy] = useState<Category | Collection | null>(null);
   const [cards, setCards] = useState<ListingCard[]>([]);
-  const [options, setOptions] = useState<Pick<ProductFilterResult, "colors" | "sizes" | "fabrics" | "occasions"> & {key:string}>();
+  const [options, setOptions] = useState<Pick<ProductFilterResult, "colors" | "sizes" | "jewellery" | "fabrics" | "occasions"> & {key:string}>();
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +60,7 @@ export function ProductListingPage({ mode }: { mode: Mode }) {
     }
     setCards(res.cards);
     setTotal(res.total);
-    setOptions({ key: pageKey, colors: res.colors, sizes: res.sizes, fabrics: res.fabrics, occasions: res.occasions });
+    setOptions({ key: pageKey, colors: res.colors, sizes: res.sizes, jewellery:res.jewellery, fabrics: res.fabrics, occasions: res.occasions });
   }
 
   async function load() {
@@ -122,8 +123,8 @@ export function ProductListingPage({ mode }: { mode: Mode }) {
   const optionsForPage = options?.key === pageKey ? options : undefined;
   const panel = <FilterPanel filters={filters} availableColors={optionsForPage?.colors ?? []}
     availableSizes={optionsForPage?.sizes} fabrics={optionsForPage?.fabrics}
-    occasions={optionsForPage?.occasions} onChange={setFilters} />;
-  const filtersActive = !!(filters.fabric || filters.occasion || filters.color || filters.size || filters.inStockOnly || typeof filters.minPrice === "number" || typeof filters.maxPrice === "number");
+    jewellery={optionsForPage?.jewellery} occasions={optionsForPage?.occasions} onChange={setFilters} />;
+  const filtersActive = !!(facets.some(k=>filters[k])||filters.fabric || filters.occasion || filters.color || filters.size || filters.inStockOnly || typeof filters.minPrice === "number" || typeof filters.maxPrice === "number");
 
   const heading = mode !== "search" ? taxonomy?.name || "Products"
     : query ? `Search results for "${query}"` : filters.fabric || filters.occasion || "All products";
@@ -164,7 +165,7 @@ export function ProductListingPage({ mode }: { mode: Mode }) {
         </form>
       )}
       {filtersActive && <div className="my-4 flex flex-wrap items-center gap-2 text-sm">
-        {(["fabric","occasion","color","size","inStockOnly","minPrice","maxPrice"] as const).map(key => {
+        {([...facets,"fabric","occasion","color","size","inStockOnly","minPrice","maxPrice"] as const).map(key => {
           const value = filters[key];
           if (value === undefined || value === false) return null;
           const label = key === "inStockOnly" ? "In stock" : key === "minPrice" ? "From ₹" + value

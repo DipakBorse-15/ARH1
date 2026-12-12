@@ -1,3 +1,4 @@
+import {specLabels,specKeys} from "@/lib/jewellery";
 import { offerPolicy } from "../../api/_lib/offerPolicy.js";
 import { WishlistButton } from "@/components/product/WishlistButton";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -169,6 +170,11 @@ export default function ProductPage() {
   const detailRows = useMemo(() => {
     if (!selectedVariant) return [] as [string, string][];
     const rows: [string, string][] = [];
+    if(selectedVariant.attributes?.jewellery_type && selectedVariant.attributes.size) rows.push(["Size", selectedVariant.attributes.size]);
+    for(const key of specKeys){
+      const value=selectedVariant.attributes?.[key];
+      if(value) rows.push([specLabels[key],value]);
+    }
     if (selectedVariant.work_type) rows.push(["Work Type", selectedVariant.work_type]);
     if (selectedVariant.work_pattern) rows.push(["Work Pattern", selectedVariant.work_pattern]);
     if (selectedVariant.best_for) rows.push(["Best For", selectedVariant.best_for]);

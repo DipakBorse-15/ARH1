@@ -15,6 +15,7 @@ function load(path, db) {
     "@/lib/mainColor": { mainColorKey: v => (v.color_group || v.color || v.id).toLowerCase(), mainColorLabel: v => v.color_group || v.color || "" },
   };
   new Function("exports", "require", code)(exports, key => {
+    if(key.endsWith("/jewellery"))return load("lib/jewellery.ts");
     if (!(key in imports)) throw new Error("Unexpected import: " + key);
     return imports[key];
   });
@@ -268,4 +269,18 @@ test("product prefetch is used only once and never for another slug",async()=>{
   prepareProduct("design");
   await fetchProductBySlug("another");
   assert.equal(db.calls.length,4);
+});
+
+test("jewellery filters apply to one variant, survive share links and work with search",async()=>{
+ const attrs={jewellery_type:"Earrings",base_metal:"Brass",stone:"Pearl",plating:"Gold",jewellery_style:"Jhumka"};
+ const item={active:true,id:"p",category_id:"cat",name:"Lotus",variants:[attrs,{...attrs,stone:"Ruby",base_metal:"Silver"}].map((attributes,i)=>({id:String(i),color:"Gold",color_group:"Gold",sku:"J"+i,attributes,price:799,stock_quantity:3,active:true,is_available:true,images:[]}))};
+ const db=fakeDB(({columns,filters})=>({data:columns==="id"||filters["gt:id"]?[]:[item]}));
+ const {fetchProducts}=load("services/products.ts",db);
+ const {filterParams,readFilters}=load("lib/discovery.ts");
+ const params=filterParams(new URLSearchParams("category=custom"),attrs);
+ assert.equal(params.get("category"),"custom");
+ const res=await fetchProducts({...readFilters(params),search:"brass jhumka earring"});
+ assert.equal(res.cards[0].variant.id,"0");
+ assert.equal((await fetchProducts({base_metal:"Brass",stone:"Ruby"})).total,0);
+ assert.equal((await fetchProducts({stone:"Ruby"})).cards[0].variant.id,"1");
 });

@@ -1,3 +1,4 @@
+import { headerLayouts, resolveHeaderLayout } from "@/lib/headerLayouts";
 import { useEffect, useRef, useState } from "react";
 import { resizeImage } from "@/lib/imageResize";
 import { SEO } from "@/components/ui/SEO";
@@ -12,7 +13,7 @@ import type { Category } from "@/types";
 import { FONT_OPTIONS, applySiteFont } from "@/config/fonts";
 import type { HeroSlide, SiteSettings } from "@/types";
 
-type Tab = "branding" | "offer" | "banners" | "social";
+type Tab = "header" | "branding" | "offer" | "banners" | "social";
 
 /** Storage keys reject spaces/special characters — keep only safe ones. */
 function safeFileName(name: string): string {
@@ -20,6 +21,7 @@ function safeFileName(name: string): string {
 }
 
 const TABS: { id: Tab; label: string }[] = [
+  { id: "header", label: "Header Layout" },
   { id: "branding", label: "Logo & Font" },
   { id: "offer", label: "Offer Strip" },
   { id: "banners", label: "Hero Banners" },
@@ -52,6 +54,7 @@ export default function AdminHomeEditorPage() {
         ))}
       </div>
 
+      {tab === "header" && <HeaderLayoutTab />}
       {tab === "branding" && <BrandingTab />}
       {tab === "offer" && <OfferStripTab />}
       {tab === "banners" && <BannersTab />}
@@ -65,6 +68,7 @@ export default function AdminHomeEditorPage() {
 /* ---------------------------------------------------------------------- */
 
 const EDITABLE_SETTINGS = [
+  "desktop_header_layout", "mobile_header_layout",
   "logo_url", "site_name", "tagline", "font_family", "announcement_text",
   "announcement_link", "announcement_active", "announcement2_text",
   "announcement2_link", "announcement2_active", "instagram_url", "facebook_url", "og_image_url",
@@ -759,5 +763,40 @@ function SlideSecondsCard() {
         </button>
       </div>
     </div>
+  );
+}
+
+function HeaderLayoutTab() {
+  const { settings, loading, dirty, saving, patch, save } = useSettingsForm();
+  if (loading) return <LoadingState />;
+  if (!settings) return <p role="alert">Could not load storefront settings. Reload the editor to try again.</p>;
+
+  return (
+    <section className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-6">
+      <h2 className="font-serif text-xl text-rose-950">Storefront header</h2>
+      <p className="mt-1 text-sm text-stone-600">Choose a layout for each screen size. Saving publishes both selections to the storefront.</p>
+      <div className="mt-5 grid gap-4 md:grid-cols-2">
+        {(["desktop", "mobile"] as const).map((device) => {
+          const field = device === "desktop" ? "desktop_header_layout" : "mobile_header_layout";
+          const selected = resolveHeaderLayout(settings[field]);
+          return (
+            <fieldset key={device} className="min-w-0 rounded-xl border border-stone-200 p-3">
+              <legend className="px-2 font-medium capitalize">{device === "mobile" ? "Mobile & tablet" : "Desktop"}</legend>
+              {headerLayouts.map((layout) => (
+                <label key={layout.id} className="flex cursor-pointer items-start gap-3 rounded-lg p-3 hover:bg-amber-50">
+                  <input type="radio" className="mt-1 accent-rose-900" name={field} checked={selected === layout.id}
+                    onChange={() => patch({ [field]: layout.id })} />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold">{layout.label}</span>
+                    <span className="block text-xs text-stone-600">{layout[device]}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          );
+        })}
+      </div>
+      <SaveBar dirty={dirty} saving={saving} onSave={save} />
+    </section>
   );
 }
